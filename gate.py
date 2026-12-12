@@ -80,34 +80,47 @@ def verify_tree(src):
         h.update(p.as_posix().encode()+b'\0'+hashlib.sha256((src/p).read_bytes()).digest())
     check(h.hexdigest() == TREE and sha((src/PE).read_bytes()) == PIN)
 
-def prepare(src, base, host_cc):
+def prepare(src, base, host_cc, host_flags=()):
+    # Only fixed step IDs; never expose native diagnostics, arguments or paths.
+    # Emit before each operation so the last marker also survives timeouts.
+    emit('config step','workdir')
     cfg = src/'SETUP/config'
     build = base/'obj/SETUP/config'
     build.mkdir(parents=True)
+    emit('config step','bison')
     run(['bison','-y','-d','-o','parser.c', cfg/'parser.y'], build)
+    emit('config step','flex')
     run(['flex','--header-file=lexer.yy.h','-o','lexer.yy.c',cfg/'lexer.l'], build)
-    run([host_cc,'-O0','-fcommon','-DYY_NO_INPUT','-I.','-I'+str(cfg),
+    emit('config step','host-cc')
+    run([host_cc,*host_flags,'-O0','-fcommon','-DYY_NO_INPUT','-I.','-I'+str(cfg),
          *(cfg/(name+'.c') for name in ('externs','main','mkheaders','mkioconf','mkmakefile','openp','searchp')),
          'lexer.yy.c','parser.c','-o','config'], build)
     generated = base/'generated'
     vectors = {}
     for component in ('osfmk','pexpert','bsd'):
+        emit('config step','workdir-'+component)
         output = generated/component
         output.mkdir(parents=True)
         inv = src/component/'conf'
         env = dict(os.environ, SRCROOT=str(src), OBJROOT=str(base/'obj'), SOURCE=str(inv))
+        emit('config step','doconf-'+component)
         run(['tcsh','-f',cfg/'doconf','-verbose','-c','-cpu','arm64','-soc','bcm2837',
              '-platform','iPhoneOS','-d',output,'-s',inv,'-m',src/'config','DEVELOPMENT'],base,env=env)
         if component in CONFIG:
+            emit('config step','vector-parse-'+component)
             lines = [s.split('=',1)[1] for s in (output/'Makefile').read_text().splitlines()
                      if re.match(r'^export\s+CONFIG_DEFINES\s*=',s)]
             check(len(lines) == 1)
             vector = shlex.split(lines[0])
+            emit('config step','vector-hash-'+component)
             check(sha(b''.join(x.encode()+b'\0' for x in vector)) == CONFIG[component])
             vectors[component] = vector
     for rel, digest in CONFIG.items():
         if rel.endswith('.h'):
+            emit('config step','header-meta-features' if rel == 'pexpert/meta_features.h'
+                 else 'header-mach-assert')
             check(sha((generated/rel).read_bytes()) == digest)
+    emit('config step','header-exports')
     headers = base/'export/san'
     headers.mkdir(parents=True)
     for subdir, names in [('memory','kasan kasan-classic kasan-tbi ubsan_minimal memintrinsics'),
@@ -158,6 +171,19 @@ def pairing(mac, version, build):
     n = tuple(int(part) for part in mac.split('.'))
     return ((n[0],version) in ((13,'14.3.1'),(14,'15.4'))
             or ((15,3) <= n < (16,) and (version,build) == ('16.4','16F6')))
+
+def macos_host_flags():
+    # Only SETUP/config is a native macOS program. Keep the XNU TU freestanding.
+    dev = Path(os.environ.get('DEVELOPER_DIR',''))
+    lines = run(['/usr/bin/xcrun','--sdk','macosx','--show-sdk-path']).decode().splitlines()
+    check(dev.is_absolute() and len(lines) == 1 and Path(lines[0]).is_absolute())
+    try:
+        sdk = Path(lines[0]).resolve(strict=True)
+    except RuntimeError:  # symlink loop on Python < 3.13
+        raise Failure() from None
+    check(sdk.parent == dev/'Platforms/MacOSX.platform/Developer/SDKs' and sdk.is_dir()
+          and re.fullmatch(r'MacOSX(?:[0-9]+(?:\.[0-9]+)*)?\.sdk',sdk.name))
+    return ('-isysroot',sdk)
 
 def apple(xcode):
     check(sys.platform == 'darwin' and xcode.is_dir())
@@ -234,8 +260,10 @@ def main():
             emit(stage,'PASS')
             stage = 'config tools'
             check(all(shutil.which(t) for t in ('m4','bison','flex','tcsh','unifdef')))
+            stage = 'macOS host SDK'
+            host_flags = macos_host_flags() if args.xcode else ()
             stage = 'generated configuration'
-            flags = prepare(src,base,host)
+            flags = prepare(src,base,host,host_flags)
             emit(stage,'PASS')
             if args.preflight_only:
                 stage = 'preprocessing only'
