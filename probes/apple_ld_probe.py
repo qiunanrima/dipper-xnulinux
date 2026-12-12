@@ -63,7 +63,37 @@ def groups(src):
     check(not any('$' in x for x in layout+extra))
     return layout,extra,eflags
 
-def read_macho(path):
+def observe(seg, label):
+    # Report only the five expected names and their unsigned Mach-O fields.
+    # T=__TEXT, C=__DATA_CONST, L=__LINKEDIT, X=__TEXT_EXEC, D=__DATA.
+    keys = dict(zip(('__TEXT','__DATA_CONST','__LINKEDIT','__TEXT_EXEC','__DATA'),'TCLXD'))
+    names = [k for k in seg if k in keys]
+    def fmt(ns):
+        return ''.join(keys[k] for k in ns) or '-'
+    def axis(i):
+        used = sorted((k for k in names if seg[k][i+1]),key=lambda k:seg[k][i])
+        overlap = any(seg[a][i]+seg[a][i+1]>seg[b][i] for a,b in zip(used,used[1:]))
+        return fmt(used)+('!overlap' if overlap else '')
+    fields = 'LC='+fmt(names),'VM='+axis(0),'FILE='+axis(2)
+    emit(label,*fields,
+         'missing='+fmt(k for k in keys if k not in seg),
+         'hex[vm+size/file+size]='+' '.join(keys[k]+':%x+%x/%x+%x'%seg[k][:4] for k in names))
+    return '/'.join(fields)
+
+def diagnostics(diag):
+    if not diag.strip():
+        return ''
+    words = ('warning','ld_classic','ld64','ld-prime','deprecated','obsolete','unsupported',
+             'unimplemented','ignored','override','alignment','pagezero','-undefined',
+             '-platform_version','-arch','file not found','search path','symbol',
+             'signature','duplicate','minimum','version','SDK','environment','fallback',
+             'falling back','-ld_classic','ld-classic','-ld_new','-ld64','-lSystem',
+             'not used','not implemented','not supported','ignoring','unrecognized',
+             'address','directory','UUID','relocation','object file','platform',
+             'LC_BUILD_VERSION','LC_VERSION_MIN','malformed','incompatible')
+    return ' diag='+(','.join(w for w in words if w.lower() in diag.lower()) or 'unclassified')
+
+def read_macho(path, label=None, observations=None):
     check(path.is_file() and not path.is_symlink() and 32 <= path.stat().st_size <= 16*1024*1024)
     raw = path.read_bytes()
     def u(fmt,offset):
@@ -123,6 +153,10 @@ def read_macho(path):
     order = ['__TEXT','__DATA_CONST','__LINKEDIT','__TEXT_EXEC','__DATA']
     ordered = all(s in segs for s in order) and all(
         segs[a][0]+segs[a][1]<=segs[b][0] for a,b in zip(order,order[1:]))
+    if label:
+        details = observe(segs,label)
+        if observations is not None:
+            observations[label] = details
     return dict(dynamic=dyn,static=stat,alias=symbols.get(ALIAS)==addr,
         image=text[0]==int(BASE,16),
         prelink=(marker('__PRELINK_TEXT','__probe') and segs['__PRELINK_TEXT'][0]==int(PLK,16)),
@@ -198,7 +232,10 @@ def exercise(src,work,offline):
         ('original-entry',layout,'missing'),
         ('layout-fixture',entry+layout[2:]+extra+mark,
          'static image prelink sections permissions order alias linkinfo')]
-    good,results = True,{}
+    # The original strict gate is unchanged. Only these observations are new.
+    emit('order key T=__TEXT C=__DATA_CONST L=__LINKEDIT X=__TEXT_EXEC D=__DATA')
+    emit('original request TCLXD; swapped request TXLCD; VM/FILE omit empty ranges')
+    good,results,observations = True,{},{}
     for name,args,needs in cases:
         out = work/name
         r = run(ld,'-arch','arm64','-platform_version','ios','16.5',sdkver,
@@ -206,6 +243,7 @@ def exercise(src,work,offline):
         diag = (r.stderr+r.stdout).decode(errors='replace')
         mentioned = sorted({x for x in args if isinstance(x,str) and x.startswith('-') and x in diag})
         suffix = ' options='+','.join(mentioned) if mentioned else ''
+        suffix += diagnostics(diag)
         if needs=='missing':
             ok = (r.returncode>0 and '__start' in diag and not out.exists()
                   and re.search(r'undefined|not found|missing entry',diag,re.I) is not None)
@@ -215,7 +253,7 @@ def exercise(src,work,offline):
             status = 'OPTION_REJECTED' if re.search(r'unknown (?:option|argument)|unsupported|unrecognized',diag,re.I) else 'LINK_REJECTED'
         else:
             try:
-                actual = read_macho(out)
+                actual = read_macho(out,name if 'order' in needs.split() else None,observations)
                 failed = [field for field in needs.split() if not actual[field]]
                 ok = not failed and not diag.strip()
                 status = ('MISMATCH='+','.join(failed) if failed else
@@ -225,6 +263,41 @@ def exercise(src,work,offline):
         emit(name,status+suffix)
         results[name] = status
         good = good and ok
+    # Orthogonal diagnostic only. Same fixture, same static settings, one
+    # controlled C/X swap. -v identifies the actual backend on each link;
+    # standalone 'ld -v' may not reveal option-dependent fallback.
+    parts = so.split(':')
+    check(parts[:4]==['__TEXT','__DATA_CONST','__LINKEDIT','__TEXT_EXEC'])
+    parts[1],parts[3] = parts[3],parts[1]
+    swapped = [':'.join(parts) if x==so else x for x in reorder]
+    check(sum(a!=b for a,b in zip(reorder,swapped))==1)
+    emit('additional observations only; no pass credited for -v or classic')
+    for mode,select in [('default',[]),('classic',['-ld_classic'])]:
+        if mode=='classic' and offline:
+            emit('classic not applicable to Linux LLD')
+            continue
+        for form,opts in [('base',reorder),('swap',swapped)]:
+            label = mode+'-'+form+'-v'
+            out = work/label
+            r = run(ld,*select,'-v','-arch','arm64','-platform_version','ios','16.5',sdkver,
+                    '-undefined','error',*static,*opts,'fixture.o','nonlto.o','-o',out,required=False)
+            diag = (r.stderr+r.stdout).decode(errors='replace')
+            ids = re.findall(r'\bPROJECT:\s*(ld(?:64|-classic|-prime)?-[0-9]+(?:\.[0-9]+){0,7})\b',diag)
+            emit(label,'backend='+(','.join(sorted(set(ids))[:4]) or 'unreported'),
+                 'rc='+str(r.returncode),diagnostics(diag))
+            if r.returncode:
+                continue
+            try:
+                actual = read_macho(out,label,observations)
+                emit(label,'nonorder_mismatch='+(','.join(k for k in
+                     ('static','sections','permissions') if not actual[k]) or 'none'))
+            except (KeyError,ValueError,struct.error,IndexError,OSError):
+                emit(label,'OUTPUT_NOT_VALIDATED')
+        orig,other = mode+'-base-v',mode+'-swap-v'
+        if orig in observations and other in observations:
+            emit(mode,'sequence_changed_with_swap='+str(observations[orig]!=observations[other]))
+        if orig in observations and 'segment-order' in observations:
+            emit(mode,'base_matches_original_sequences='+str(observations[orig]==observations['segment-order']))
     # Optional parser observation only: no arm64e claim on a plain-arm64 target.
     check('-kernel' in eflags and '-kernel' not in layout)
     emit('arm64e-only options NOT TESTED on plain arm64')
