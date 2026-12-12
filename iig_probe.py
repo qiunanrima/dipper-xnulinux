@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""One opt-in, throwaway XNU 8796 OSObject IIG generation; no network or SDK edits."""
+"""Opt-in XNU 8796 OSObject + IOService IIG generation; no network or SDK edits."""
 import argparse
 import hashlib
 import os
@@ -19,6 +19,10 @@ HEADERS = {"posix_availability": "452bff9ae32655a49b65802e29b21c67a546be1446553f
 FLAGS = ("-x c++ -std=gnu++1z -D__IIG=1 -DDRIVERKIT_PRIVATE=1 "
          "-DPRIVATE_WIFI_ONLY=1 -DXNU_PLATFORM_iPhoneOS").split()
 DEV = Path("/Applications/Xcode_16.4.app/Contents/Developer")
+# The parent is included as an .iig, not as a pre-generated .h. The markers
+# below are non-LOCAL methods of the corresponding pinned source interfaces.
+INTERFACES = {"OSObject": (b"SetDispatchQueue", b"CopyDispatchQueue"),
+              "IOService": (b"RegisterService", b"CopyProperties")}
 
 def check(ok):
     if not ok:
@@ -40,12 +44,23 @@ def verify(src):
         digest.update(p.as_posix().encode() + b"\0" + hashlib.sha256((src/p).read_bytes()).digest())
     check(digest.hexdigest() == TREE)
 
-def command(tool, src, work, sdk):
+def command(tool, src, work, sdk, name="OSObject"):
     # iokit/DriverKit/Makefile:6-7,61. No kernel C flags, no unpinned extra flags.
+    check(name in INTERFACES)
     inc = [src/"iokit", src/"osfmk", src/"bsd", work/"obj/bsd", src/"EXTERNAL_HEADERS"]
-    return [tool, "--def", src/"iokit/DriverKit/OSObject.iig", "--header", "OSObject.h",
-            "--impl", "OSObject.iig.cpp", "--framework-name", "DriverKit", "--",
+    return [tool, "--def", src/"iokit/DriverKit"/(name + ".iig"), "--header", name + ".h",
+            "--impl", name + ".iig.cpp", "--framework-name", "DriverKit", "--",
             *("-I" + str(p) for p in inc), "-isysroot", sdk, *FLAGS]
+
+def check_outputs(work, name):
+    check(name in INTERFACES)
+    data = []
+    for suffix in (".h", ".iig.cpp"):
+        file = work/(name + suffix)
+        check(not file.is_symlink() and file.is_file() and 0 < file.stat().st_size < 4*1024*1024)
+        data.append(file.read_bytes())
+        check(name.encode("ascii") in data[-1])
+    check(data[0] != data[1] and all(t in data[1] for t in INTERFACES[name]))
 
 def exercise(src, av, clang, work):
     env = dict(PATH="/usr/bin:/bin:/usr/sbin:/sbin", LC_ALL="C", HOME=str(work), TMPDIR=str(work))
@@ -89,6 +104,9 @@ def exercise(src, av, clang, work):
             expected = [p, src/"iokit/DriverKit/OSObject.iig", src/"osfmk/mach/arm/vm_types.h",
                         *(here/("_" + name + ".h") for name in HEADERS)]
             check(dep[:1] == ["input:"] and all(str(f) in dep for f in expected))
+            if p.stem in INTERFACES:
+                check({f for f in dep if f.endswith(".iig")} == {str(p), str(p.with_name("OSObject.iig"))})
+                print("IIG input closure: " + p.stem + " PASS", flush=True)
         print("IIG public input syntax: PASS (15/15); Apple iig generation: NOT TESTED")
         return
     print("IIG: Xcode 16.4 selection", flush=True)
@@ -103,16 +121,13 @@ def exercise(src, av, clang, work):
     tool = Path(run("/usr/bin/xcrun", "--sdk", sdk, "--find", "iig")).resolve(strict=True)
     check(DEV in tool.parents and tool.name == "iig" and tool.is_file())
     run("/usr/bin/codesign", "--verify", "--strict", "-R=anchor apple", tool)
-    print("IIG: generating OSObject", flush=True)
-    run(*command(tool, src, work, sdk))
-    print("IIG: checking OSObject header and implementation", flush=True)
-    data = []
-    for file in (work/"OSObject.h", work/"OSObject.iig.cpp"):
-        check(not file.is_symlink() and file.is_file() and 0 < file.stat().st_size < 4*1024*1024)
-        data.append(file.read_bytes())
-        check(b"OSObject" in data[-1])
-    check(data[0] != data[1] and all(t in data[1] for t in (b"SetDispatchQueue", b"CopyDispatchQueue")))
-    print("IIG: PASS (OSObject generation only; no build, link or boot)")
+    for name in INTERFACES:
+        print("IIG: generating " + name, flush=True)
+        run(*command(tool, src, work, sdk, name))
+        print("IIG: checking " + name + " header and implementation", flush=True)
+        check_outputs(work, name)
+        print("IIG: PASS (" + name + " generation only; no build, link or boot)", flush=True)
+    print("IIG: PASS (2/2 generated; compile, link and boot NOT TESTED)")
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
