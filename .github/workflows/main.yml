@@ -4,26 +4,31 @@ permissions: {}
 jobs:
   xcode-16-4:
     runs-on: macos-15
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
-      - name: Verify compiler and optional public XNU translation unit
+      - name: Compile original allocator consumers and generate OSObject IIG
         shell: bash
         run: |
           set -euo pipefail
           work=$(mktemp -d /tmp/xnu-clang-ci.XXXXXX)
           trap 'rm -rf -- "$work"' EXIT
-          curl -fsSL --max-time 15 https://raw.githubusercontent.com/qiunanrima/xnu-clang-ci/f66a67f06f31dc9ec1e618aa779575ecd50a2cac/gate.py -o "$work/gate.py"
-          test "$(git hash-object "$work/gate.py")" = 7e5055a9a09376eabc83198125a6ca5e8c5b65a2
-          args=()
-          if curl -fsSL --max-time 25 https://codeload.github.com/apple-oss-distributions/xnu/tar.gz/c54f35ca767986246321eb901baf8f5ff7923f6a -o "$work/xnu.tar.gz" && mkdir "$work/src" && tar -xzf "$work/xnu.tar.gz" --strip-components=1 -C "$work/src"; then
-            args=(--xnu "$work/src")
+          base=https://raw.githubusercontent.com/qiunanrima/xnu-clang-ci/f7ee83f6b47ba290d7abb23c1340ef930927b131
+          curl -fsSL --max-time 15 "$base/allocator_gate.py" -o "$work/allocator_gate.py"
+          curl -fsSL --max-time 15 "$base/iig_probe.py" -o "$work/iig_probe.py"
+          test "$(git hash-object "$work/allocator_gate.py")" = 1fb85ca387ae43d477d6724cac6663276b38f303
+          test "$(git hash-object "$work/iig_probe.py")" = 75a6b39ca80308f164dcd2d5108e8b3231bc19ec
+          curl -fsSL --max-time 45 https://codeload.github.com/apple-oss-distributions/xnu/tar.gz/c54f35ca767986246321eb901baf8f5ff7923f6a -o "$work/xnu.tar.gz"
+          mkdir "$work/src"
+          tar -xzf "$work/xnu.tar.gz" --strip-components=1 -C "$work/src"
+          alloc=0
+          python3 -I -B "$work/allocator_gate.py" --xcode /Applications/Xcode_16.4.app --xnu "$work/src" --allocator || alloc=$?
+          echo "Allocator lane exit: $alloc"
+          iig=0
+          if curl -fsSL --max-time 15 https://raw.githubusercontent.com/apple-oss-distributions/AvailabilityVersions/9c9db0ade2de0c4bfb4f75525ea3e43be774d8a8/availability.pl -o "$work/availability.pl"; then
+            python3 -I -B "$work/iig_probe.py" --xnu "$work/src" --availability-pl "$work/availability.pl" --apple || iig=$?
           else
-            echo 'Public source unavailable; running compiler probes only.'
+            iig=1
+            echo 'AvailabilityVersions fetch: FAIL'
           fi
-          result=0
-          python3 -I -B "$work/gate.py" --xcode /Applications/Xcode_16.4.app "${args[@]}" || result=$?
-          if [ "$result" -eq 3 ]; then
-            echo '::warning::Four probes passed; unchanged XNU translation unit not tested.'
-            exit 0
-          fi
-          exit "$result"
+          echo "IIG lane exit: $iig"
+          test "$alloc" -eq 0 && test "$iig" -eq 0
