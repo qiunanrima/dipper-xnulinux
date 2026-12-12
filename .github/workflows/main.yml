@@ -9,7 +9,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 6
     steps:
-      - name: Compare Apple default and classic linker section order
+      - name: Verify original XNU 8796 thread_call.c and processor.c
         shell: bash
         run: |
           set -euo pipefail
@@ -17,14 +17,21 @@ jobs:
           work=$(mktemp -d /tmp/xnu-clang-ci.XXXXXX)
           trap 'rm -rf -- "$work"' EXIT
           test "$GITHUB_REPOSITORY" = qiunanrima/xnu-clang-ci
+          test "$GITHUB_REF" = refs/heads/probe/thread-processor-v1
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
           base="https://raw.githubusercontent.com/qiunanrima/xnu-clang-ci/$GITHUB_SHA"
-          curl -fsSL --max-time 15 "$base/probes/apple_ld_probe.py" -o "$work/apple_ld_probe.py"
-          test "$(git hash-object "$work/apple_ld_probe.py")" = eaa7452f4c07863e41b1266fc3d8c378ccd9ac31
+          curl -fsSL --max-time 15 "$base/provider_gate.py" -o "$work/provider_gate.py"
+          curl -fsSL --max-time 15 "$base/probes/thread_call_gate.py" -o "$work/thread_call_gate.py"
+          curl -fsSL --max-time 15 "$base/probes/processor_gate.py" -o "$work/processor_gate.py"
+          test "$(git hash-object "$work/provider_gate.py")" = b0e7629413df0d5ac31e9020ff6a12fb7e5701d6
+          test "$(git hash-object "$work/thread_call_gate.py")" = 9757e6d051c009e298001013029f698b6d477542
+          test "$(git hash-object "$work/processor_gate.py")" = c0efcfe7c9dda71897a7393ec37c934fcf80d676
           curl -fsSL --max-time 45 https://codeload.github.com/apple-oss-distributions/xnu/tar.gz/c54f35ca767986246321eb901baf8f5ff7923f6a -o "$work/xnu.tar.gz"
           mkdir "$work/src"
           tar -xzf "$work/xnu.tar.gz" --strip-components=1 -C "$work/src"
-          link=0
-          python3 -I -B "$work/apple_ld_probe.py" --xnu "$work/src" || link=$?
-          echo "Apple linker layout lane exit: $link"
-          test "$link" -eq 0
+          thread_rc=0
+          proc_rc=0
+          python3 -I -B "$work/thread_call_gate.py" --xcode /Applications/Xcode_16.4.app --xnu "$work/src" || thread_rc=$?
+          python3 -I -B "$work/processor_gate.py" --xcode /Applications/Xcode_16.4.app --xnu "$work/src" || proc_rc=$?
+          echo "THREAD_CALL_EXIT=$thread_rc PROCESSOR_EXIT=$proc_rc"
+          test "$thread_rc" -eq 0 && test "$proc_rc" -eq 0
