@@ -89,7 +89,7 @@ SYSTEM = b'/usr/lib/libSystem.B.dylib'
 BINDER = b'dyld_stub_binder'
 LIMIT = 8*1024*1024
 
-def macho(g, obj, kind):
+def macho(g, obj, kind, *, control=False):
     """Bounded, unstripped ARM64 iOS MH_OBJECT (1) or inspection-only MH_DYLIB (6)."""
     g.check(not obj.is_symlink() and obj.is_file() and 32 <= obj.stat().st_size <= LIMIT)
     raw = obj.read_bytes()
@@ -126,7 +126,10 @@ def macho(g, obj, kind):
         at += length
     g.check(at == 32+size and versions == [(2,0x100500)] and symtab is not None)
     if kind == 6:
-        g.check(flags & 0x80 and len(loaded) == 2 and set(loaded) == {STUB,SYSTEM})
+        if control:
+            g.check(flags & 0x80 and loaded == [SYSTEM])
+        else:
+            g.check(flags & 0x80 and len(loaded) == 2 and set(loaded) == {STUB,SYSTEM})
     else:
         g.check(not loaded)
     pos, n, st, sz = symtab
@@ -247,6 +250,43 @@ def apple_linker(g, cc):
     g.emit('Apple ld', 'signature PASS, iPhoneOS SDK 18.5')
     return ld, sdk
 
+def diagnostics(g, label, out, diag):
+    # Log counts and fixed categories only. An option mention isn't an undefined symbol.
+    fields = ('-undefined', 'undefined symbol', 'symbol(s) not found', 'warning:', 'deprecated',
+              'ignored', 'unsupported', 'not found', 'malformed', 'library', 'libsystem',
+              'architecture', 'sdk', 'relocation', 'tbd', 'strlen', 'no exported symbols')
+    seen, extra = [], 0
+    for line in diag.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        hit = re.fullmatch(rb"(?:ld(?:64\.lld)?: (?:error: )?)?duplicate symbol[: \t]+['\x22]?([^'\x22 \t:]+)['\x22]?(?: in:)?", line)
+        if hit:
+            seen.append(hit[1])
+        elif not (re.fullmatch(rb"ld: 2 duplicate symbols(?: for architecture arm64)?", line) or
+                  re.fullmatch(rb"(?:>>> defined in )?(?:[A-Za-z0-9_./+-]+/)?strong[12]\.o", line)):
+            extra += 1
+    if diag.strip() or label.startswith('strong-'):
+        g.emit(label+' detail', 'copy=%d destroy=%d other_lines=%d output=%d tags=%s' %
+               (seen.count(HELPERS[0]), seen.count(HELPERS[1]), extra, out.exists(),
+                ','.join(t for t in fields if t.encode() in diag.lower()) or 'none'))
+    return sorted(seen) == sorted(HELPERS) and extra == 0
+
+def check_single(g, out):
+    raw, sections, rows, _ = macho(g, out, 6, control=True)
+    # The only provider is libSystem. Retain both nonweak helpers and a live SDK import.
+    for s in (*HELPERS, b'_control_anchor'):
+        row, = rows[s]
+        unique_text(g, sections, row, len(raw))
+        g.check(row[1] in ((0x0e,0x1e) if s in HELPERS else (0x0f,)) and not row[3] & 0x80)
+    imports = set()
+    for name, matches in rows.items():
+        for _, t, sect, desc, value in matches:
+            if (t & 0x0e) == 0:
+                g.check(t == 1 and sect == value == 0 and desc>>8 == 1)
+                imports.add(name)
+    g.check(imports - {BINDER} == {b'_strlen'})
+
 def link_pair(g, work, cc, ld, sdk, group):
     expected = pair_contract(g, group)
     # A non-runnable text interface for exactly these imports, no implementations.
@@ -258,27 +298,40 @@ def link_pair(g, work, cc, ld, sdk, group):
     g.emit('pair import contract', 'n=%d sha256=%s' % (len(expected[1]),g.sha(tbd.read_bytes())))
     command = [ld,'-arch','arm64','-platform_version','ios','16.5','18.5','-dylib',
                '-fatal_warnings','-undefined','error','-syslibroot',sdk]
-    def link(inputs, label, strong=False):
+    def link(inputs, label, mode):
+        # Never feed the unrelated kernel import contract to the control links.
+        libraries = [tbd] if mode == 'pair' else [anchor]
         out = work/(label+'.dylib')
         left = g.DEADLINE-time.monotonic()
         g.check(not out.exists() and left > 0)
-        result = subprocess.run([*command,*inputs,tbd,'-lSystem','-o',out], cwd=work, input=b'',
+        result = subprocess.run([*command,*inputs,*libraries,'-lSystem','-o',out], cwd=work, input=b'',
                                 capture_output=True, timeout=min(20,left), check=False)
         diag = result.stdout+result.stderr
         tags = ('duplicate symbol','undefined','warning','unsupported','not found','malformed',
                 'unknown','missing','arm64','relocation','incompatible','not allowed','tbd','architecture')
         g.emit(label, 'rc=%d diag=%s' % (result.returncode, ','.join(k for k in tags if k.encode() in diag.lower()) or
                                         ('other' if diag.strip() else 'none')))
-        if strong:
-            g.check(result.returncode == 1 and not out.exists())
+        clean_duplicates = diagnostics(g, label, out, diag)
+        if mode == 'strong':
+            g.check(clean_duplicates and result.returncode == 1 and not out.exists())
             g.check(all(re.search(rb"duplicate symbol[: \t'\x22]+"+s+rb"\b", diag) for s in HELPERS))
             g.check(not re.search(rb'undefined|warning|unsupported|not found', diag, re.I))
             g.emit(label, 'PASS both strong duplicates rejected')
             return
         g.check(result.returncode == 0 and not diag.strip())
+        if mode == 'single':
+            check_single(g, out)
+            g.emit(label, 'PASS two independent helper definitions and libSystem strlen')
+            return
         actual = read_pair(g, out, expected)
         g.emit(label, 'PASS one of each helper, definitions=%d imports=%d' % tuple(map(len,actual)))
         return actual
+    # Ensure the same real system dependency is exercised in the clean and collision controls.
+    anchor = work/'anchor.o'
+    g.run([cc,*g.TARGET,'-fno-builtin','-x','c','-c','-','-o',anchor], work,
+          b'extern unsigned long strlen(const char *);\n'
+          b'unsigned long control_anchor(const char *p) { return strlen(p); }\n')
+    g.check(g.object_sets(anchor) == ({b'_control_anchor'},{b'_strlen'}))
     # Distinct strong inputs with the exact names; failure must identify both.
     controls = []
     for i in (1,2):
@@ -294,11 +347,21 @@ def link_pair(g, work, cc, ld, sdk, group):
             unique_text(g, sections, row, len(raw))
         controls.append(path)
     originals = [work/(unit+'.o') for unit in PAIR]
-    results = []
+    # Collect independent observations, but require every single verdict before passing.
+    cases = [('single', str(i), [p]) for i,p in enumerate(controls,1)]
     for order, label in ((1,'forward'),(-1,'reverse')):
-        link(controls[::order], 'strong-'+label, True)
-        results.append(link(originals[::order], 'pair-'+label))
-    g.check(results[0] == results[1] == expected)
+        cases.extend((('strong',label,controls[::order]), ('pair',label,originals[::order])))
+    failed, results = [], []
+    for mode, suffix, inputs in cases:
+        label = mode+'-'+suffix
+        try:
+            result = link(inputs,label,mode)
+            if mode == 'pair':
+                results.append(result)
+        except (g.Failure,KeyError,ValueError,struct.error) as exc:
+            failed.append(label)
+            g.emit(label, 'FAIL ('+type(exc).__name__+')')
+    g.check(not failed and len(results) == 2 and results[0] == results[1] == expected)
     return results[0]
 
 def boundary(g, actual, group):
