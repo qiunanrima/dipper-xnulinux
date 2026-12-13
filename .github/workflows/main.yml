@@ -27,7 +27,7 @@ jobs:
           curl -fsSL --max-time 15 "$base/provider_gate.py" -o "$work/provider_gate.py"
           curl -fsSL --max-time 15 "$base/probes/locks_gate.py" -o "$work/locks_gate.py"
           test "$(git hash-object "$work/provider_gate.py")" = b0e7629413df0d5ac31e9020ff6a12fb7e5701d6
-          test "$(git hash-object "$work/locks_gate.py")" = dca073f3e23767953d45b6314de450a592f7b140
+          test "$(git hash-object "$work/locks_gate.py")" = 6e12304ee5bf04bdee2521c5245e7f4bde853c17
           curl -fsSL --max-time 45 https://codeload.github.com/apple-oss-distributions/xnu/tar.gz/c54f35ca767986246321eb901baf8f5ff7923f6a -o "$work/xnu.tar.gz"
           test "$(shasum -a 256 "$work/xnu.tar.gz" | cut -d' ' -f1)" = 9d6462188686400a396f4e4eeffb0560a2115a0b58fc4315ea1a097155e5804c
           mkdir "$work/src"

@@ -80,6 +80,47 @@ def original(g, src, work, cc, flags, amended, name):
     g.check(('/interfaces/mach/mach_host_server.h' in dep) == (name == 'lock_group'))
     return path
 
+def observe_block_helpers(g, raw, unit):
+    """Report two public helper nlists only. Never change the sets passed to boundary."""
+    wanted = (b'___copy_helper_block_8_32r', b'___destroy_helper_block_8_32r')
+    # Called only after object_sets validated LC_SYMTAB and the segment bounds.
+    ncmds, = struct.unpack_from('<I', raw, 16)
+    at, sections, records, symtab = 32, [], {k: [] for k in wanted}, None
+    bound = max(map(len, wanted))+1
+    for _ in range(ncmds):
+        cmd, length = struct.unpack_from('<II', raw, at)
+        if cmd == 0x19:
+            nsects, = struct.unpack_from('<I', raw, at+64)
+            for j in range(nsects):
+                off = at+72+80*j
+                sec, seg, addr, size = struct.unpack_from('<16s16sQQ', raw, off)
+                flags, = struct.unpack_from('<I', raw, off+64)
+                label = seg.rstrip(b'\0')+b','+sec.rstrip(b'\0')
+                label = (label.decode('ascii') if re.fullmatch(rb'__[A-Za-z0-9_]{1,14},__[A-Za-z0-9_]{1,14}', label)
+                         else 'other-'+g.sha(label)[:12])
+                sections.append((label, flags, addr, size))
+        elif cmd == 2:
+            symtab = struct.unpack_from('<4I', raw, at+8)
+        at += length
+    pos, count, st, sz = symtab
+    for i in range(count):
+        k, t, sect, desc, value = struct.unpack_from('<IBBHQ', raw, pos+i*16)
+        if t & 0xe0 or not 0 < k < sz:
+            continue
+        end = raw.find(b'\0', st+k, min(st+sz, st+k+bound))
+        if end < 0 or raw[st+k:end] not in records:
+            continue
+        valid = (t & 0x0e) == 0x0e and 0 < sect <= len(sections)
+        label, flags, addr, size = sections[sect-1] if valid else ('none', 0, 0, 0)
+        weak = int(valid and (t & 1) and bool(desc & 0x80))
+        records[raw[st+k:end]].append(
+            'n_type=0x%02x n_desc=0x%04x n_sect=%d section=%s flags=0x%08x '
+            'in_range=%d ext=%d pext=%d external_weak_def=%d' %
+            (t, desc, sect, label, flags, addr <= value < addr+size, t & 1, bool(t & 0x10), weak))
+    for symbol, rows in records.items():
+        g.emit(unit+'/'+symbol.decode('ascii'), 'count=%d %s' %
+               (len(rows), rows[0] if len(rows) == 1 else ('absent' if not rows else 'not unique')))
+
 def inspect(g, work, obj, name):
     _, sites, exports = UNITS[name]
     d, u = g.object_sets(obj)
@@ -110,6 +151,7 @@ def inspect(g, work, obj, name):
                 g.check(all(i+j in slots for i in range(0,size,64) for j in (16,32)))
         at += n
     g.check(seen == 1)
+    observe_block_helpers(g, raw, name)
     g.emit(name, 'PASS exports=%d typed_records=%d imports=%d' % (len(exports),len(sites),len(u)))
     return d, u
 
