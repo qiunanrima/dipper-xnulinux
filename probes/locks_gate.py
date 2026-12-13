@@ -250,6 +250,55 @@ def apple_linker(g, cc):
     g.emit('Apple ld', 'signature PASS, iPhoneOS SDK 18.5')
     return ld, sdk
 
+ABSENT = b'_xnu_ci_absent_63764d32'
+
+def diagnostic_classes(g, label, diag):
+    # Fixed vocabulary and counts only; never print raw text, paths or symbol names.
+    kinds = {
+        'warning': rb'warning:', 'error': rb'(?:fatal )?error:',
+        'obsolete': rb'deprecated|obsolete|ignored|no longer|not supported|unsupported',
+        'options': rb'-(?:undefined|fatal_warnings|platform_version|arch|syslibroot|lsystem)\b',
+        'duplicate': rb'duplicate symbol', 'unresolved': rb'undefined symbol|symbol\(s\) not found',
+        'reference': rb'referenced (?:from|by)|defined in', 'absent-control': ABSENT,
+        'search': rb'not found|not a dylib|framework|search path|library|libsystem|sdk|\.tbd',
+        'platform': rb'architecture|arm64|ios|macos|platform|version|min-os|deployment',
+        'fixup': rb'fixup|reloc|chained|rebase|bind opcode|addend|dyld|stub|auth pointer',
+        'codegen': rb'adrp|page21|pageoff12|branch26|out of range|non-pic|position independent|direct access',
+        'layout': rb'align|section|segment|offset|too large|not within|overflow|bounds',
+        'pic': rb'-fpic|non[- ]pic|non[- ]pie|position independent|not pic',
+        'got': rb'\bgot\b|got_load|gotload|__got', 'page': rb'adrp|pageoff12|page21|page offset',
+        'membership': rb'\b(?:visibility|hidden|private extern|weak|symbol table|atom|dylib|external)\b',
+        'metadata': rb'__kalloc_type|__data_const|__text|__const|__cstring|__got|__unwind|__compact_unwind',
+        'blocks': rb'block_object|helper_block|nsconcretestackblock|block_descriptor',
+        'locks': rb'\blocks\.o\b', 'group': rb'\block_group\.o\b',
+        'fatal-warnings': rb'fatal warnings|warnings? (?:being )?treated as (?:an )?errors?',
+        'invalid-input': rb'malformed|invalid|mismatch|corrupt|incompatible|cannot parse|unexpected',
+    }
+    rows = [b' '.join(t.rsplit(b'/',1)[-1] for t in s.lower().split())
+            for s in diag.splitlines() if s.strip()]
+    if not rows:
+        return
+    counts = {}
+    for row in rows:
+        hits = [key for key, pattern in kinds.items() if re.search(pattern, row)]
+        for key in hits or ['unclassified']:
+            counts[key] = counts.get(key, 0) + 1
+    g.emit(label+' classes', 'lines=%d ' % len(rows) + ' '.join('%s=%d'%p for p in sorted(counts.items())))
+
+def missing_only(g, diag):
+    # One known missing reference, with its use site. Reject unrelated errors or warnings.
+    lines = [s.strip() for s in diag.splitlines() if s.strip()]
+    path = rb'(?:[A-Za-z0-9_./+-]+/)?missing\.o'
+    ref = rb'_control_unresolved'
+    lld = [rb'ld64\.lld: error: undefined symbol: '+ABSENT,
+           rb'>>> referenced by '+path+rb':\(symbol '+ref+rb'\+0x[0-9A-Fa-f]+\)']
+    apple = [rb'(?:ld: )?Undefined symbols(?: for architecture arm64)?:',
+             rb"(?:\x22"+ABSENT+rb"\x22|'"+ABSENT+rb"'|"+ABSENT+rb"), referenced from:",
+             ref+rb' in '+path]
+    footer = rb'ld: symbol\(s\) not found(?: for architecture arm64)?'
+    g.check(any(len(lines) == len(forms) and all(re.fullmatch(p,s) for p,s in zip(forms,lines))
+                for forms in (lld, apple, [*apple,footer])))
+
 def diagnostics(g, label, out, diag):
     # Log counts and fixed categories only. An option mention isn't an undefined symbol.
     fields = ('-undefined', 'undefined symbol', 'symbol(s) not found', 'warning:', 'deprecated',
@@ -297,7 +346,7 @@ def link_pair(g, work, cc, ld, sdk, group):
                     STUB+b"'\nexports:\n  - targets: [ arm64-ios ]\n    symbols: [ "+symbols+b" ]\n...\n")
     g.emit('pair import contract', 'n=%d sha256=%s' % (len(expected[1]),g.sha(tbd.read_bytes())))
     command = [ld,'-arch','arm64','-platform_version','ios','16.5','18.5','-dylib',
-               '-fatal_warnings','-undefined','error','-syslibroot',sdk]
+               '-fatal_warnings','-syslibroot',sdk]  # Default error policy tested below.
     def link(inputs, label, mode):
         # Never feed the unrelated kernel import contract to the control links.
         libraries = [tbd] if mode == 'pair' else [anchor]
@@ -311,7 +360,13 @@ def link_pair(g, work, cc, ld, sdk, group):
                 'unknown','missing','arm64','relocation','incompatible','not allowed','tbd','architecture')
         g.emit(label, 'rc=%d diag=%s' % (result.returncode, ','.join(k for k in tags if k.encode() in diag.lower()) or
                                         ('other' if diag.strip() else 'none')))
+        diagnostic_classes(g, label, diag)
         clean_duplicates = diagnostics(g, label, out, diag)
+        if mode == 'missing':
+            g.check(result.returncode == 1 and not out.exists())
+            missing_only(g, diag)
+            g.emit(label, 'PASS rejected only the absent external, no output')
+            return
         if mode == 'strong':
             g.check(clean_duplicates and result.returncode == 1 and not out.exists())
             g.check(all(re.search(rb"duplicate symbol[: \t'\x22]+"+s+rb"\b", diag) for s in HELPERS))
@@ -347,8 +402,16 @@ def link_pair(g, work, cc, ld, sdk, group):
             unique_text(g, sections, row, len(raw))
         controls.append(path)
     originals = [work/(unit+'.o') for unit in PAIR]
+    # Add exactly one unresolved reference to the first independent positive control.
+    missing = work/'missing.o'
+    g.run([cc,*g.TARGET,'-x','c','-c','-','-o',missing], work,
+          b'extern int xnu_ci_absent_63764d32(void);\n'
+          b'int control_unresolved(void) { return xnu_ci_absent_63764d32(); }\n')
+    g.check(g.object_sets(missing) == ({b'_control_unresolved'},{ABSENT}))
+    g.check(ABSENT not in expected[0] | expected[1] | set(HELPERS))
     # Collect independent observations, but require every single verdict before passing.
     cases = [('single', str(i), [p]) for i,p in enumerate(controls,1)]
+    cases.append(('missing','external',[controls[0],missing]))
     for order, label in ((1,'forward'),(-1,'reverse')):
         cases.extend((('strong',label,controls[::order]), ('pair',label,originals[::order])))
     failed, results = [], []
