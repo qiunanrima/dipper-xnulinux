@@ -33,3 +33,67 @@ jobs:
           mkdir "$work/src"
           tar -xzf "$work/xnu.tar.gz" --strip-components=1 -C "$work/src"
           python3 -I -B "$work/locks_gate.py" --xcode /Applications/Xcode_16.4.app --xnu "$work/src"
+  sdk-inventory:
+    name: SDK availability only (not a kernel build)
+    if: github.repository == 'qiunanrima/xnu-clang-ci' && github.repository_id == '1493452303' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/probe/apple-sdk-preflight-v1'
+    runs-on: macos-15
+    timeout-minutes: 2
+    steps:
+      - name: Check standard Xcode 16.4 SDK file names without compiling
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY_ID" = 1493452303
+          test "$GITHUB_REPOSITORY" = qiunanrima/xnu-clang-ci
+          test "$GITHUB_REF" = refs/heads/probe/apple-sdk-preflight-v1
+          test "$RUNNER_ARCH" = ARM64
+          test "$(/usr/bin/uname -m)" = arm64
+          export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+          test "$(/usr/bin/xcodebuild -version 2>/dev/null)" = "$(printf 'Xcode 16.4\nBuild version 16F6')"
+          sdk=$(/usr/bin/xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)
+          version=$(/usr/bin/xcrun --sdk iphoneos --show-sdk-version 2>/dev/null)
+          case "$version" in 18.5|18.5.0) ;; *) exit 2 ;; esac
+          roots="$DEVELOPER_DIR/Platforms/iPhoneOS.platform/Developer/SDKs"
+          case "$sdk" in "$roots/iPhoneOS.sdk"|"$roots/iPhoneOS18.5.sdk") ;; *) exit 2 ;; esac
+          test -d "$sdk"
+          echo 'inventory_only=YES Xcode=16.4 build=16F6 platform=iPhoneOS SDK=18.5 host=arm64'
+          for tool in clang clang++ ld libtool mig migcom iig unifdef; do
+            if /usr/bin/xcrun --sdk iphoneos --find "$tool" >/dev/null 2>&1; then
+              echo "find_$tool=YES"
+            else
+              echo "find_$tool=NO"
+            fi
+          done
+          for tool in flex bison gm4; do
+            if /usr/bin/xcrun --sdk macosx --find "$tool" >/dev/null 2>&1; then
+              echo "host_$tool=YES"
+            else
+              echo "host_$tool=NO"
+            fi
+          done
+          # XNU 8796 MakeInc.def:645,859-860; also report default usr/lib separately.
+          # Existence alone is not an architecture or link check. Do not open or upload SDK files.
+          missing=0
+          for lib in cc_kext firehose_kernel; do
+            archive=0
+            for location in kernel platform standard; do
+              case "$location" in
+                kernel) dir="$sdk/usr/local/lib/kernel" ;;
+                platform) dir="$sdk/usr/local/lib/kernel/platform" ;;
+                standard) dir="$sdk/usr/lib" ;;
+              esac
+              a=0; tbd=0; dylib=0
+              if test -f "$dir/lib$lib.a"; then a=1; archive=1; fi
+              if test -f "$dir/lib$lib.tbd"; then tbd=1; fi
+              if test -f "$dir/lib$lib.dylib"; then dylib=1; fi
+              echo "library=$lib root=$location a=$a tbd=$tbd dylib=$dylib"
+            done
+            if test "$archive" = 0; then missing=1; fi
+          done
+          echo 'scope=listed_SDK_roots_only toolchain_fallback=NOT_CHECKED slices=NOT_CHECKED link=NOT_RUN'
+          if test "$missing" = 1; then
+            echo 'listed_SDK_archive_inventory=INCOMPLETE'
+            exit 1
+          fi
+          echo 'listed_SDK_archive_inventory=CANDIDATES_ONLY'
