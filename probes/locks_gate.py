@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compile-only check of three public XNU 8796 ARM64 lock translation units."""
+"""Three public XNU 8796 ARM64 lock units; two-object inspection link, never run."""
 import argparse
 import hashlib
 import importlib.util
@@ -8,7 +8,9 @@ from pathlib import Path
 import re
 import shlex
 import struct
+import subprocess
 import sys
+import time
 import tempfile
 
 HELPER = '1b42afc57e8163582e1c0fcb9418f2a0f27a9ae999e918a5e6050c0519684573'
@@ -80,49 +82,235 @@ def original(g, src, work, cc, flags, amended, name):
     g.check(('/interfaces/mach/mach_host_server.h' in dep) == (name == 'lock_group'))
     return path
 
-def observe_block_helpers(g, raw, unit):
-    """Report two public helper nlists only. Never change the sets passed to boundary."""
-    wanted = (b'___copy_helper_block_8_32r', b'___destroy_helper_block_8_32r')
-    # Called only after object_sets validated LC_SYMTAB and the segment bounds.
-    ncmds, = struct.unpack_from('<I', raw, 16)
-    at, sections, records, symtab = 32, [], {k: [] for k in wanted}, None
-    bound = max(map(len, wanted))+1
-    for _ in range(ncmds):
+HELPERS = (b'___copy_helper_block_8_32r', b'___destroy_helper_block_8_32r')
+PAIR = ('locks', 'lock_group')
+STUB = b'@rpath/LockInputs.dylib'
+SYSTEM = b'/usr/lib/libSystem.B.dylib'
+BINDER = b'dyld_stub_binder'
+LIMIT = 8*1024*1024
+
+def macho(g, obj, kind):
+    """Bounded, unstripped ARM64 iOS MH_OBJECT (1) or inspection-only MH_DYLIB (6)."""
+    g.check(not obj.is_symlink() and obj.is_file() and 32 <= obj.stat().st_size <= LIMIT)
+    raw = obj.read_bytes()
+    magic, cpu, sub, filetype, count, size, flags = struct.unpack_from('<7I', raw)
+    g.check((magic,cpu,sub,filetype) == (0xfeedfacf,0x100000c,0,kind))
+    g.check(0 < count <= 128 and 32+size <= len(raw) <= LIMIT)
+    at, sections, loaded, versions, symtab, rels = 32, [], [], [], None, 0
+    for _ in range(count):
         cmd, length = struct.unpack_from('<II', raw, at)
+        g.check(length >= 8 and length%8 == 0 and at+length <= 32+size)
         if cmd == 0x19:
-            nsects, = struct.unpack_from('<I', raw, at+64)
-            for j in range(nsects):
-                off = at+72+80*j
-                sec, seg, addr, size = struct.unpack_from('<16s16sQQ', raw, off)
-                flags, = struct.unpack_from('<I', raw, off+64)
-                label = seg.rstrip(b'\0')+b','+sec.rstrip(b'\0')
-                label = (label.decode('ascii') if re.fullmatch(rb'__[A-Za-z0-9_]{1,14},__[A-Za-z0-9_]{1,14}', label)
-                         else 'other-'+g.sha(label)[:12])
-                sections.append((label, flags, addr, size))
+            n, = struct.unpack_from('<I', raw, at+64)
+            g.check(72+80*n == length and len(sections)+n <= 255)
+            for j in range(n):
+                fields = struct.unpack_from('<16s16sQQ5I', raw, at+72+80*j)
+                sec, seg, addr, span, loc, _, rel, nrel, attrs = fields
+                rels += nrel
+                g.check(rels <= len(raw)//8 and (not nrel or (rel >= 32+size and rel+8*nrel <= len(raw))))
+                if sec.rstrip(b'\0') in (b'__text',b'__const') and span:
+                    g.check(32+size <= loc and loc+span <= len(raw) and addr+span < 1<<64)
+                sections.append((seg.rstrip(b'\0'), sec.rstrip(b'\0'), addr, span, loc, rel, nrel, attrs))
         elif cmd == 2:
+            g.check(length == 24 and symtab is None)
             symtab = struct.unpack_from('<4I', raw, at+8)
+        elif cmd == 0x32:
+            g.check(length >= 24)
+            versions.append(struct.unpack_from('<II', raw, at+8))
+        elif cmd == 0xc:
+            off, = struct.unpack_from('<I', raw, at+8)
+            g.check(24 <= off < length)
+            loaded.append(raw[at+off:raw.index(b'\0', at+off, at+length)])
+        # No weak/reexport/upward/lazy dependencies or object-supplied linker options.
+        g.check(cmd not in (0x80000018, 0x8000001f, 0x80000023, 0x20, 0x2d))
         at += length
-    pos, count, st, sz = symtab
-    for i in range(count):
-        k, t, sect, desc, value = struct.unpack_from('<IBBHQ', raw, pos+i*16)
-        if t & 0xe0 or not 0 < k < sz:
+    g.check(at == 32+size and versions == [(2,0x100500)] and symtab is not None)
+    if kind == 6:
+        g.check(flags & 0x80 and len(loaded) == 2 and set(loaded) == {STUB,SYSTEM})
+    else:
+        g.check(not loaded)
+    pos, n, st, sz = symtab
+    g.check(at <= pos and pos+16*n <= st and st+sz <= len(raw) and 0 < n <= 65536)
+    g.check(all((not nrel or rel+8*nrel <= pos) and
+                (sec not in (b'__text',b'__const') or loc+span <= pos)
+                for _,sec,_,span,loc,rel,nrel,_ in sections))
+    rows, external = {}, set()
+    for i in range(n):
+        idx, t, sect, desc, value = struct.unpack_from('<IBBHQ', raw, pos+i*16)
+        g.check(0 < idx < sz)
+        end = raw.index(b'\0', st+idx, min(st+idx+1024, st+sz))
+        name = raw[st+idx:end]
+        g.check(name and not t & 0xe0)
+        if name.startswith((b'___copy_helper_block_',b'___destroy_helper_block_')):
+            g.check(name in HELPERS)
+        if t & 1:
+            g.check(name not in external)
+            external.add(name)
+        rows.setdefault(name, []).append((i,t,sect,desc,value))
+    return raw, sections, rows, loaded
+
+def unique_text(g, sections, row, length):
+    _, _, sect, _, value = row
+    g.check(0 < sect <= len(sections) and value%4 == 0)
+    seg, sec, addr, size, off, _, _, flags = sections[sect-1]
+    g.check(sum(s[:2] == (seg, sec) for s in sections) == 1)
+    g.check((seg, sec, flags) == (b'__TEXT', b'__text', 0x80000400))
+    g.check(32 <= off and off+size <= length and addr <= value and value+4 <= addr+size)
+
+def observe_block_helpers(g, obj, unit):
+    """S59 input signature, including private-external weak def, not weak reference."""
+    raw, sections, rows, _ = macho(g, obj, 1)
+    expected = set(HELPERS) if unit in PAIR else set()
+    g.check(unit in UNITS)
+    indexes, addresses = {}, set()
+    for symbol in HELPERS:
+        matches = rows.get(symbol, ())
+        g.check(len(matches) == int(symbol in expected))
+        if not matches:
+            g.emit(unit+'/'+symbol.decode('ascii'), 'count=0 absent')
             continue
-        end = raw.find(b'\0', st+k, min(st+sz, st+k+bound))
-        if end < 0 or raw[st+k:end] not in records:
-            continue
-        valid = (t & 0x0e) == 0x0e and 0 < sect <= len(sections)
-        label, flags, addr, size = sections[sect-1] if valid else ('none', 0, 0, 0)
-        weak = int(valid and (t & 1) and bool(desc & 0x80))
-        records[raw[st+k:end]].append(
-            'n_type=0x%02x n_desc=0x%04x n_sect=%d section=%s flags=0x%08x '
-            'in_range=%d ext=%d pext=%d external_weak_def=%d' %
-            (t, desc, sect, label, flags, addr <= value < addr+size, t & 1, bool(t & 0x10), weak))
-    for symbol, rows in records.items():
-        g.emit(unit+'/'+symbol.decode('ascii'), 'count=%d %s' %
-               (len(rows), rows[0] if len(rows) == 1 else ('absent' if not rows else 'not unique')))
+        row, = matches
+        idx, t, sect, desc, value = row
+        g.check((t,sect,desc) == (0x1f,1,0x00c0))
+        unique_text(g, sections, row, len(raw))
+        indexes[idx] = symbol
+        addresses.add(value)
+        g.emit(unit+'/'+symbol.decode('ascii'),
+               'count=1 n_type=0x%02x n_desc=0x%04x n_sect=%d __TEXT,__text in_range=1' % (t,desc,sect))
+    g.check(len(addresses) == len(expected))
+    if not expected:
+        return
+    # Real uses: adjacent 64-bit copy/dispose pointers in a Blocks descriptor.
+    uses = {s:set() for s in HELPERS}
+    for j, (seg, sec, _, size, off, rel, n, _) in enumerate(sections):
+        for k in range(n):
+            slot, bits = struct.unpack_from('<II', raw, rel+8*k)
+            idx = bits & 0xffffff
+            if not (bits & (1<<27)) or idx not in indexes:
+                continue
+            g.check(bits>>24 == 0x0e and slot%8 == 0 and slot+8 <= size)
+            g.check(seg in (b'__DATA',b'__DATA_CONST') and sec == b'__const' and 32 <= off and off+size <= len(raw))
+            g.check(raw[off+slot:off+slot+8] == bytes(8))
+            use = (j,slot)
+            g.check(use not in uses[indexes[idx]])
+            uses[indexes[idx]].add(use)
+    copies, destroys = (uses[s] for s in HELPERS)
+    g.check(copies and {(j,k+8) for j,k in copies} == destroys)
+    g.emit(unit+' helper descriptor pairs', str(len(copies)))
+
+def pair_contract(g, group):
+    g.check(tuple(group) == (*PAIR, 'lock_mtx'))
+    (a, x), (b, y), (c, z) = group.values()
+    g.check(a & b == set(HELPERS) and not ((a | b) & c) and not (set(HELPERS) & (x | y | z)))
+    g.check({b'__Block_object_assign', b'__Block_object_dispose'} <= (x & y))
+    defs, imports = a | b, (x | y) - (a | b)
+    g.check(0 < len(imports) <= 116 and all(re.fullmatch(rb'_[A-Za-z0-9_.$]{1,255}', s) for s in imports))
+    return defs, imports
+
+def read_pair(g, path, expected):
+    """Reconstruct the pair boundary from actual linked nlists, not just input sets."""
+    defs, imports = expected
+    raw, sections, rows, loaded = macho(g, path, 6)
+    defined, needed, addresses = set(), set(), set()
+    for name, matches in rows.items():
+        for row in matches:
+            _, t, sect, desc, value = row
+            if (t & 0x0e) == 0:
+                g.check(t == 1 and sect == value == 0 and 1 <= desc>>8 <= len(loaded))
+                g.check(name in imports or (name == BINDER and loaded[(desc>>8)-1] == SYSTEM))
+                needed.add(name)
+            elif name in defs:
+                g.check(len(matches) == 1 and t & 0x0e == 0x0e and 0 < sect <= len(sections))
+                defined.add(name)
+                if name in HELPERS:
+                    # Final links localize private externs; n_desc can lose N_WEAK_DEF.
+                    g.check(t in (0x0e,0x1e) and desc in (0,0x80))
+                    unique_text(g, sections, row, len(raw))
+                    addresses.add(value)
+            else:
+                g.check(not (t & 1))
+    g.emit('linked nlists', 'distinct_helpers=%d missing_defs=%d missing_imports=%d' %
+           (len(addresses),len(defs-defined),len(imports-needed)))
+    g.check(len(addresses) == 2 and defined == defs and needed - {BINDER} == imports)
+    return defined, needed - {BINDER}
+
+def apple_linker(g, cc):
+    dev = Path('/Applications/Xcode_16.4.app/Contents/Developer').resolve(strict=True)
+    def xcrun(*args):
+        return g.run(['/usr/bin/xcrun','--sdk','iphoneos',*args]).decode().strip()
+    ld = Path(xcrun('--find','ld')).resolve(strict=True)
+    sdk = Path(xcrun('--show-sdk-path')).resolve(strict=True)
+    g.check(ld.parent == cc.parent and dev in ld.parents)
+    g.check(sdk.parent == (dev/'Platforms/iPhoneOS.platform/Developer/SDKs').resolve(strict=True))
+    g.check(xcrun('--show-sdk-version') in ('18.5','18.5.0'))
+    g.run(['/usr/bin/codesign','--verify','--strict','-R=anchor apple',ld])
+    g.emit('Apple ld', 'signature PASS, iPhoneOS SDK 18.5')
+    return ld, sdk
+
+def link_pair(g, work, cc, ld, sdk, group):
+    expected = pair_contract(g, group)
+    # A non-runnable text interface for exactly these imports, no implementations.
+    # libSystem is required for ordinary Apple dylibs. Check every output import.
+    symbols = b', '.join(b"'"+s+b"'" for s in sorted(expected[1]))
+    tbd = work/'LockInputs.tbd'
+    tbd.write_bytes(b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios ]\ninstall-name: '"+
+                    STUB+b"'\nexports:\n  - targets: [ arm64-ios ]\n    symbols: [ "+symbols+b" ]\n...\n")
+    g.emit('pair import contract', 'n=%d sha256=%s' % (len(expected[1]),g.sha(tbd.read_bytes())))
+    command = [ld,'-arch','arm64','-platform_version','ios','16.5','18.5','-dylib',
+               '-fatal_warnings','-undefined','error','-syslibroot',sdk]
+    def link(inputs, label, strong=False):
+        out = work/(label+'.dylib')
+        left = g.DEADLINE-time.monotonic()
+        g.check(not out.exists() and left > 0)
+        result = subprocess.run([*command,*inputs,tbd,'-lSystem','-o',out], cwd=work, input=b'',
+                                capture_output=True, timeout=min(20,left), check=False)
+        diag = result.stdout+result.stderr
+        tags = ('duplicate symbol','undefined','warning','unsupported','not found','malformed',
+                'unknown','missing','arm64','relocation','incompatible','not allowed','tbd','architecture')
+        g.emit(label, 'rc=%d diag=%s' % (result.returncode, ','.join(k for k in tags if k.encode() in diag.lower()) or
+                                        ('other' if diag.strip() else 'none')))
+        if strong:
+            g.check(result.returncode == 1 and not out.exists())
+            g.check(all(re.search(rb"duplicate symbol[: \t'\x22]+"+s+rb"\b", diag) for s in HELPERS))
+            g.check(not re.search(rb'undefined|warning|unsupported|not found', diag, re.I))
+            g.emit(label, 'PASS both strong duplicates rejected')
+            return
+        g.check(result.returncode == 0 and not diag.strip())
+        actual = read_pair(g, out, expected)
+        g.emit(label, 'PASS one of each helper, definitions=%d imports=%d' % tuple(map(len,actual)))
+        return actual
+    # Distinct strong inputs with the exact names; failure must identify both.
+    controls = []
+    for i in (1,2):
+        path = work/('strong%d.o'%i)
+        src = b''.join(b'__attribute__((visibility("hidden"))) int '+s[1:]+
+                       b'(void) { return %d; }\n' % i for s in HELPERS)
+        g.run([cc,*g.TARGET,'-x','c','-c','-','-o',path], work, src)
+        raw, sections, rows, _ = macho(g, path, 1)
+        g.check({name for name in rows if any(row[1]&1 for row in rows[name])} == set(HELPERS))
+        for s in HELPERS:
+            row, = rows[s]
+            g.check(row[1:4] == (0x1f,1,0))
+            unique_text(g, sections, row, len(raw))
+        controls.append(path)
+    originals = [work/(unit+'.o') for unit in PAIR]
+    results = []
+    for order, label in ((1,'forward'),(-1,'reverse')):
+        link(controls[::order], 'strong-'+label, True)
+        results.append(link(originals[::order], 'pair-'+label))
+    g.check(results[0] == results[1] == expected)
+    return results[0]
+
+def boundary(g, actual, group):
+    # Preserve the pinned no-overlap gate on the measured pair plus the third TU.
+    unresolved = g.boundary([actual, group['lock_mtx']])
+    definitions, references = zip(*group.values())
+    g.check(unresolved == set.union(*references) - set.union(*definitions))
+    return unresolved
 
 def inspect(g, work, obj, name):
     _, sites, exports = UNITS[name]
+    g.check(not obj.is_symlink() and obj.is_file() and 32 <= obj.stat().st_size <= LIMIT)
     d, u = g.object_sets(obj)
     table = g.run(['/usr/bin/xcrun','nm','-g',obj], work).decode()
     g.check(all(('_'+s).encode() in d and re.search(r'(?m)\bT _'+s+'$', table) for s in exports))
@@ -151,7 +339,8 @@ def inspect(g, work, obj, name):
                 g.check(all(i+j in slots for i in range(0,size,64) for j in (16,32)))
         at += n
     g.check(seen == 1)
-    observe_block_helpers(g, raw, name)
+    g.check(len(u) == dict(locks=84,lock_group=32,lock_mtx=54)[name])
+    observe_block_helpers(g, obj, name)
     g.emit(name, 'PASS exports=%d typed_records=%d imports=%d' % (len(exports),len(sites),len(u)))
     return d, u
 
@@ -179,7 +368,7 @@ def main():
             g.prepare(src, work, cc, g.macos_host_flags())
             stage = 'MIG and layout'
             flags, amended = prepare(g, src, work, cc, mig, False)
-            group = []
+            group = {}
             for name in UNITS:
                 stage = name+' source'
                 unit = original(g, src, work, cc, flags, amended, name)
@@ -187,24 +376,21 @@ def main():
                 obj = work/(name+'.o')
                 g.run([cc, *amended, '-Werror=unknown-attributes','-Werror=ignored-attributes','-c',unit,'-o',obj], work)
                 stage = name+' object'
-                group.append(inspect(g, work, obj, name))
+                group[name] = inspect(g, work, obj, name)
             stage = 'global definition overlap'
-            units = tuple(UNITS)
-            for i, (defs, _) in enumerate(group):
-                for j, (earlier, _) in enumerate(group[:i]):
-                    overlap = sorted(defs & earlier)
-                    if overlap:
-                        # Public C identifiers only; no native diagnostics, paths or full symbol tables.
-                        sample = [s.decode('ascii') if re.fullmatch(rb'_[A-Za-z0-9_]{1,80}', s)
-                                  else 'other-'+g.sha(s)[:12] for s in overlap[:3]]
-                        g.emit(units[j]+'/'+units[i], 'duplicates=%d first=%s' % (len(overlap), ','.join(sample)))
-            unresolved = g.boundary(group)
+            pair_contract(g, group)
+            stage = 'Apple linker and iPhoneOS SDK'
+            ld, sdk = apple_linker(g, cc)
+            stage = 'two-unit link and strong controls'
+            actual = link_pair(g, work, cc, ld, sdk, group)
+            stage = 'measured symbol boundary'
+            unresolved = boundary(g, actual, group)
             stage = 'expected external references'
             g.check(unresolved)
-            g.emit('symbol boundary', 'no duplicate definitions; external=%d' % len(unresolved))
+            g.emit('symbol boundary', 'two private weak helpers coalesced; external=%d' % len(unresolved))
             stage = 'final source tree fingerprint'
             g.verify_tree(src)
-            g.emit('locks', '3/3 objects, 4/4 lock exports, 5/5 typed records; compile only, no link or runtime')
+            g.emit('locks', '3/3 objects, 4/4 lock exports, 5/5 typed records; two-object probe only, no kernel link or runtime')
         return 0
     except Exception as exc:
         print(stage+': FAIL ('+type(exc).__name__+')', flush=True)
