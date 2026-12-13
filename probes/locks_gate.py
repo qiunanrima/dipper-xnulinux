@@ -146,8 +146,21 @@ def main():
                 g.run([cc, *amended, '-Werror=unknown-attributes','-Werror=ignored-attributes','-c',unit,'-o',obj], work)
                 stage = name+' object'
                 group.append(inspect(g, work, obj, name))
-            stage = 'cross-check'
-            g.check(g.boundary(group))
+            stage = 'global definition overlap'
+            units = tuple(UNITS)
+            for i, (defs, _) in enumerate(group):
+                for j, (earlier, _) in enumerate(group[:i]):
+                    overlap = sorted(defs & earlier)
+                    if overlap:
+                        # Public C identifiers only; no native diagnostics, paths or full symbol tables.
+                        sample = [s.decode('ascii') if re.fullmatch(rb'_[A-Za-z0-9_]{1,80}', s)
+                                  else 'other-'+g.sha(s)[:12] for s in overlap[:3]]
+                        g.emit(units[j]+'/'+units[i], 'duplicates=%d first=%s' % (len(overlap), ','.join(sample)))
+            unresolved = g.boundary(group)
+            stage = 'expected external references'
+            g.check(unresolved)
+            g.emit('symbol boundary', 'no duplicate definitions; external=%d' % len(unresolved))
+            stage = 'final source tree fingerprint'
             g.verify_tree(src)
             g.emit('locks', '3/3 objects, 4/4 lock exports, 5/5 typed records; compile only, no link or runtime')
         return 0
