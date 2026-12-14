@@ -31,3 +31,5 @@
 ## XNU 编译检查
 
 Public compiler capability checks for open-source XNU using standard macOS GitHub Actions runners. See [Actions](https://github.com/qiunanrima/dipper-xnulinux/actions). CI 是编译能力检查，不代表小米 8 真机验证。
+
+[上游项目、固定提交和适用范围](UPSTREAM.md)
