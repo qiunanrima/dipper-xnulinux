@@ -1,0 +1,18 @@
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -217,3 +217,7 @@
+ source "drivers/halls/Kconfig"
+ 
+ endmenu
++
++if ARCH_QCOM && MACH_XIAOMI_SDM845 && MACH_XIAOMI_E1N
++source "drivers/dipper_fki49/Kconfig"
++endif
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -183,3 +183,5 @@
+ obj-$(CONFIG_TEE)		+= tee/
+ obj-$(CONFIG_BCM_GPS_SPI_DRIVER) += gps/
+ obj-$(CONFIG_HALLS)		+= halls/
++
++obj-$(CONFIG_XNL49_DIPPER_FKI_DIAG) += dipper_fki49/

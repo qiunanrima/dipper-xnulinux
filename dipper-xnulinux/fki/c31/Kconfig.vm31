@@ -1,0 +1,16 @@
+# VM-only, intentionally not a declaration of the missing owner or C5 Kconfig.
+config XNL49_VM31_JOIN
+	bool "Linux/QEMU-only C29 V1 and C25 diagnostic handover"
+	depends on XNL49_DIPPER_FKI_DIAG && FW_LOADER=y && !ARCH_QCOM
+	default n
+	help
+	  Isolated ARM64 virtual board selftest only. Refuses FKI negotiation.
+	  Requires an explicit c25=1 to hand over to the synthetic C25 fixture.
+
+config XNL49_VM31_SCOPED
+	bool "Use the C23 console for the joined virtual board diagnostic"
+	depends on XNL49_VM31_JOIN
+	default n
+	help
+	  Enable scoped messages and bounded receipt checking in this test only.
+	  Does not imply the production EVENT_RAM or OFFER parents are present.

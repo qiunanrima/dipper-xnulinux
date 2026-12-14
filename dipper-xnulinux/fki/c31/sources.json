@@ -1,0 +1,86 @@
+{
+  "archives": {
+    "c25": {
+      "name": "Mi8-FKI49-C25-console-wait-Linux-VM.zip",
+      "sha256": "bfeb66093b48217ef30fca82caf8336b6fb7a563b2a1317f91a1143742d82684"
+    },
+    "c29": {
+      "name": "Mi8-FKI49-C29-Linux-readiness-source.zip",
+      "sha256": "85dccb03624af7ce5f570aff33cb6087aba2fd99ac9fd7553e1e49ab735893fd"
+    }
+  },
+  "lineage": {
+    "repository": "LineageOS/android_kernel_xiaomi_sdm845",
+    "revision": "aa8adfe9bf212c6e93238a86980b4024da4f819a",
+    "sha256": "fe138f99d9a9f9a9419ba72bf1e733f07574f2bf084688a4251e650cdedd5dca",
+    "url": "https://codeload.github.com/LineageOS/android_kernel_xiaomi_sdm845/tar.gz/aa8adfe9bf212c6e93238a86980b4024da4f819a"
+  },
+  "private": {
+    "inputs": {
+      "Kconfig": {
+        "sha256": "896650609d62da93dfb6f205459ea792222500cb3e41d22f405385d045826bba",
+        "source": "design/dipper-fki49/v1-built-in-fki/Kconfig"
+      },
+      "Makefile": {
+        "sha256": "957a63e95bae31e0be754ce31fa83a034500ba5f319bb96d2d919b19b1a3c090",
+        "source": "design/dipper-fki49/v1-built-in-fki/Makefile"
+      },
+      "RESULT.sha256": {
+        "sha256": "d03a3d0cbaf0eea802efa32427a1b501e452d698b6dd775e24476f8c3c3904e3",
+        "source": "checkpoints/fki49-20261212/events-v5/RESULT.sha256"
+      },
+      "drain.c": {
+        "sha256": "165e73a31767d9776bfaaf086cfea0f72a984c48c14768c800098ff396d087fd",
+        "source": "design/dipper-fki49/v1-built-in-fki/drain.c"
+      },
+      "extract.py": {
+        "sha256": "0ddb231708cde664a18fa74f141daa22ba0b00c35cb7e12f66ffb3d94ff0ccd6",
+        "source": "design/dipper-fki49/v1-built-in-fki/extract.py"
+      },
+      "fki49_port.c": {
+        "sha256": "04ca85b4966734f1571eaf157e3c0d01c922414e12312c2b03fb87aef5ffded6",
+        "source": "design/dipper-fki49/v1-built-in-fki/fki49_port.c"
+      },
+      "fki49_priv.h": {
+        "sha256": "20bc7bf89cb425ef8f82bed523a87aafca41e9d4e227c5aad78333ae269133a2",
+        "source": "design/dipper-fki49/v1-built-in-fki/fki49_priv.h"
+      },
+      "owner-to-events-v5.patch": {
+        "sha256": "d309e0ed0eb25d64d44226fc08e7af39d830817b13fa0316490eb2aaeeb64e75",
+        "source": "checkpoints/fki49-20261212/events-v5/owner-to-events-v5.patch"
+      },
+      "reference.h": {
+        "sha256": "12a3fa6a8f8f63323becfd4310196d9cea47ba96e7cfcc536a28541a67bbe500",
+        "source": "design/dipper-fki49/v1-built-in-fki/reference.h"
+      },
+      "supervisor.c": {
+        "sha256": "23e6b2d9fa7b1bf1efe04687ce7b1c91b818bcb90269f7a8562e488537625507",
+        "source": "design/dipper-fki49/v1-built-in-fki/supervisor.c"
+      }
+    },
+    "repository": "xnulinux-linux49-backup",
+    "revision": "71d9a0fd736ea1857ff15b1fc419b7468b610bcc"
+  },
+  "public": {
+    "inputs": {
+      "fki_common.c": {
+        "sha256": "82cce475f312f5fc85aae11a5853e1ed8202e53efc4e299c44e36a68de2c6ef9",
+        "source": "fki-ko/fki_common.c"
+      },
+      "linux64_abi.h": {
+        "sha256": "7b8cd746a04cbaf5c034308781857e43548bc564669903c7736e6cfc9ec605a1",
+        "source": "xnu-patches/include/linux64_abi.h"
+      },
+      "linux_drivers_fki_fki.c": {
+        "sha256": "8a361690189beaa39f8327a0effbf8d298b4ede85a89e05e54e2f5243086e81e",
+        "source": "linux/drivers/fki/fki.c"
+      },
+      "upstream_fki.h": {
+        "sha256": "c9e59195d2857901676de96f8056a25cc26f3ac1265afe425e08535e794875fc",
+        "source": "fki-ko/fki.h"
+      }
+    },
+    "repository": "AFK-surf/xnulinux",
+    "revision": "86cd8e53fa486995955ea5b564d11f0d4c0f7ff5"
+  }
+}

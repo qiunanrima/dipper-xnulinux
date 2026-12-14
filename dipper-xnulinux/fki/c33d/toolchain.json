@@ -1,0 +1,125 @@
+{
+  "inputs": {
+    "InRelease": {
+      "sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+      "size": 140420,
+      "url": "https://deb.debian.org/debian/dists/trixie/InRelease"
+    },
+    "Packages.xz": {
+      "sha256": "be3d7d96a040eda0505c1808cccc67f183bbc05dff0842c50f88e6c396557412",
+      "size": 9679304,
+      "url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/Packages.xz"
+    },
+    "aarch64.tar.xz": {
+      "sha256": "2399ecb4d622810e47096e931a7f21b6edb136844a4064f5c0983b5879b1bdf9",
+      "size": 12144548,
+      "url": "https://www.kernel.org/pub/tools/crosstool/files/bin/x86_64/7.5.0/x86_64-gcc-7.5.0-nolibc-aarch64-linux.tar.xz"
+    },
+    "arm.tar.xz": {
+      "sha256": "022454f0ed116a17e5b6ee1b1cae18fc180c9b705386db957b36188915ce9597",
+      "size": 12856352,
+      "url": "https://www.kernel.org/pub/tools/crosstool/files/bin/x86_64/7.5.0/x86_64-gcc-7.5.0-nolibc-arm-linux-gnueabi.tar.xz"
+    },
+    "clang-19.deb": {
+      "sha256": "bbb74458d782b7792b61b0eed92746df5e6d033778c045cf8c2b3835b7c4efc4",
+      "size": 116584,
+      "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/clang-19_19.1.7-3+b1_amd64.deb",
+      "version": "1:19.1.7-3+b1"
+    },
+    "libclang-common-19-dev.deb": {
+      "sha256": "4018e40e2d4144fe38c45822e68cca63c1bf6c7872c3073ebb262ad4b2f9b8bc",
+      "size": 739932,
+      "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libclang-common-19-dev_19.1.7-3+b1_amd64.deb",
+      "version": "1:19.1.7-3+b1"
+    },
+    "libclang-cpp19.deb": {
+      "sha256": "a7d2b6df51050834f6ea5c0d5e34869c2298b0bcdaa91eff17ba3db2cd545c47",
+      "size": 13191148,
+      "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libclang-cpp19_19.1.7-3+b1_amd64.deb",
+      "version": "1:19.1.7-3+b1"
+    },
+    "libllvm19.deb": {
+      "sha256": "db0d614d61345ca710fb73e75105f1ec6e38898fa7b3aa99fa7eb7d8b0a11d57",
+      "size": 25978316,
+      "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libllvm19_19.1.7-3+b1_amd64.deb",
+      "version": "1:19.1.7-3+b1"
+    },
+    "libpfm4.deb": {
+      "sha256": "55f0d470f5bdd63061593180c5b34bcb9cefdb09b4cfc9c67b3cb170b0162525",
+      "size": 371144,
+      "url": "https://deb.debian.org/debian/pool/main/libp/libpfm4/libpfm4_4.13.0+git99-gc5587f9-1_amd64.deb",
+      "version": "4.13.0+git99-gc5587f9-1"
+    },
+    "lld-19.deb": {
+      "sha256": "756a805e8811d527dd2b5417f016c9342b8631fa9c1ddcd56265c13ae33bf3a4",
+      "size": 1374952,
+      "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/lld-19_19.1.7-3+b1_amd64.deb",
+      "version": "1:19.1.7-3+b1"
+    },
+    "llvm-19-linker-tools.deb": {
+      "sha256": "874a0a5cde797cda3e94e9310a0a9958608f526f177637414a8ce9620c804818",
+      "size": 1263460,
+      "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/llvm-19-linker-tools_19.1.7-3+b1_amd64.deb",
+      "version": "1:19.1.7-3+b1"
+    },
+    "llvm-19.deb": {
+      "sha256": "0b1b7263f4f45e261099240fdbf00fc14b42b88410fd829e041bf83ea45866cb",
+      "size": 16385748,
+      "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/llvm-19_19.1.7-3+b1_amd64.deb",
+      "version": "1:19.1.7-3+b1"
+    },
+    "sha256sums.asc": {
+      "sha256": "bef2635216f9d0235a19d920627a73b5b5013f8638f8a70806bb4b8e51da0aa4",
+      "size": 6576,
+      "url": "https://www.kernel.org/pub/tools/crosstool/files/bin/x86_64/7.5.0/sha256sums.asc"
+    }
+  },
+  "isolated_executables": {
+    "aarch64-linux-gcc": {
+      "sha256": "bfc7acec6526254b3e423cb1e46174b559af13247ef622481add5c9c0283476e",
+      "version": "7.5.0"
+    },
+    "arm-linux-gnueabi-gcc": {
+      "sha256": "0b2a9537d34d3c197fb2a35b53ce568cf6a0d84e6a01d86c68691f25bc14cc63",
+      "version": "7.5.0"
+    },
+    "clang": {
+      "sha256": "0a3c55936ac43954fbe4914e6e73b577ca9e35e75d89ef13d3e28c187f41ca1a",
+      "version": "19.1.7"
+    },
+    "ld.lld": {
+      "sha256": "7a2fd87d82662beac4371a1a21067b37cd4b7d43777aa61c089d85c45f772f6e",
+      "version": "19.1.7"
+    },
+    "llvm-ar": {
+      "sha256": "e15ccf58a2db49c1d9589a515bebc191abee12db35c809f092a70ed8e1ea2f8e",
+      "version": "19.1.7"
+    },
+    "llvm-nm": {
+      "sha256": "ed2427f2e14ac235a12fc3ca878f3621dd347e1e0dba7a316824f4d2a5e78403",
+      "version": "19.1.7"
+    },
+    "llvm-objcopy": {
+      "sha256": "8723d4539a1c621fbaa2f0bc9f6a5268ccb7cf93bac6b4fc8f1d6aed1b77201e",
+      "version": "19.1.7"
+    },
+    "llvm-objdump": {
+      "sha256": "c904a20cf0caeb812b542b69488e5c79738951a92ca99098fbb8941505eb789d",
+      "version": "19.1.7"
+    },
+    "llvm-readelf": {
+      "sha256": "e513bd45eb2b0f4d3740dfa312416a250c2e95c5dd5d4713c0e04d253c89b4eb",
+      "version": "19.1.7"
+    },
+    "llvm-strip": {
+      "sha256": "8723d4539a1c621fbaa2f0bc9f6a5268ccb7cf93bac6b4fc8f1d6aed1b77201e",
+      "version": "19.1.7"
+    }
+  },
+  "kernel_org": "HTTPS + pinned SHA256; no developer-signature claim",
+  "signed_debian_release": [
+    "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+    "41587F7DB8C774BCCF131416762F67A0B2C39DE4",
+    "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8"
+  ]
+}

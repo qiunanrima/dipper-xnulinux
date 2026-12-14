@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Composite for this VM fixture ONLY. Not a device Makefile or a module.
+obj-$(CONFIG_XNL49_VM31_JOIN) += vm31_builtin.o
+vm31_builtin-y := fki49_port.o readiness49.o supervisor.o drain.o timer20.o observe21.o
+CFLAGS_supervisor.o += -std=gnu11 -Werror -DC24_VM_ONLY -DC25_VM_ONLY
+CFLAGS_timer20.o += -std=gnu11 -Werror
+CFLAGS_observe21.o += -std=gnu11 -Werror
+ifeq ($(CONFIG_XNL49_VM31_SCOPED),y)
+CFLAGS_supervisor.o += -DCONFIG_XNL49_DIPPER_CONSOLE23
+CFLAGS_drain.o += -DCONFIG_XNL49_DIPPER_CONSOLE23
+endif

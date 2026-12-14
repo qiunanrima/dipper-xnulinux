@@ -1,0 +1,28 @@
+{
+  "candidateSha": "5d7acc3fff0d2213e215e1c39b6eac0fcef56a3b96b11ea7dcd6348eab3b0739",
+  "original": {
+    "Kconfig": "2ce72500d1cc149d9bff93d03a6383302317c42f8a6eeb3414498ac766b36e1b",
+    "Makefile": "b79b829fee54599aca12b05fd87626b4b25a6c7b0e46069b282aa9523dd3867e",
+    "fts.c": "ec8abd0df5e7411fa23ed93281f259863713c6c211c258f9aaa80d06cf27348d",
+    "fts.h": "801d7bc655adf1a0b7c3b56c70791d815cfb4d2f1287763240dcab507801278e"
+  },
+  "patchSha": "e227be3431528e40eb32d2f56af53d1b6deea1b340c7228dcb55a6bbdb6b0015",
+  "statusSites": [
+    "crc_check",
+    "chip_init",
+    "sense_return",
+    "irq_table_oom",
+    "irq_mask",
+    "irq_request_failed",
+    "irq_requested_masked",
+    "drm_notifier",
+    "after_irq",
+    "after_mode",
+    "after_enable",
+    "input_register",
+    "controller_init",
+    "fw_path_enter",
+    "probe_return_ok"
+  ],
+  "upstream": "LineageOS/android_kernel_xiaomi_sdm845@aa8adfe9bf212c6e93238a86980b4024da4f819a"
+}

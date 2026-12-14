@@ -1,0 +1,12 @@
+symbol	type_only	fki_h_line	source_lines	xnu_init_direct_BL	C33D_diagnostic	B66_separate_fixture	production	precondition_or_scope
+fki_version	int(void)	69	2579	1	reject_-95	outside_five	not_linked_unverified	must_equal_5_else_-22
+fki_log	void(const char *, unsigned long)	72	224	6	diagnostic_pr_info	outside_five	not_linked_unverified	helper_logs_and_logkv
+fki_caps	unsigned long(void)	70	2591,2592,2593	3	zero_only	outside_five	not_linked_unverified	after_param_checks_conditional_capability_gate
+fki_random_wait	int(void)	89	2598	1	absent	candidate_only	not_linked_unverified	sleepable_seeded_or_return_errno_no_handles
+fki_blob_get	int(const char *, const void **, unsigned long *, void **)	77	2601,2605,2632	3	absent	candidate_only	not_linked_unverified	optional_ramdisk_trustcache_then_required_image
+fki_chan_open	int(unsigned int)	244	2608	1	absent	candidate_only	not_linked_unverified	nonblocking_chan0_mark_only_if_open_succeeds
+fki_file_open	void *(const char *, int, fki_u64 *)	209	2613,2618,2623,2628	4	absent	outside_five	not_linked_unverified	optional_inputs_NULL_semantics_differ
+fki_blob_put	void(void *)	78	2560,2561,2562	0	absent	candidate_only	not_linked_unverified	cleanup_only_for_owned_handles
+fki_file_close	void(void *)	216	2563,2564,2565,2570	0	absent	outside_five	not_linked_unverified	cleanup_only_for_owned_handles
+fki_chan_close	void(unsigned int)	245	2569	0	absent	missing_in_five	not_linked_unverified	cleanup_open_console_once_void
+fki_random	void(void *, unsigned long)	87	2649,2651	2	absent	outside_five	not_linked_unverified	boundary_after_successful_load_not_wait
