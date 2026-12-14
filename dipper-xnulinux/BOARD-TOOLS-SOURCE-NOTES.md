@@ -1,0 +1,3 @@
+# Board driver diagnostics
+
+Touch IRQ and RAM-only input node diagnostics, recovery metadata inspection, Wi-Fi MPSS/WLFW inspection and passive board observations. Test scripts can require an isolated VM or explicitly provided synthetic fixtures. No firmware, recovery images, results or video files are included. The opt-in input-node helper checks for the disposable Linux RAM environment and only creates root-only nodes; normal mode does not create or read input events. These files are not evidence that board drivers or XNU boot are finished. See `SHA256SUMS.board-tools` for the exact exported files.
