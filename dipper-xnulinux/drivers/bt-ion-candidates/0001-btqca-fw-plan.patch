@@ -1,0 +1,158 @@
+Subject: [RFC 1/1] Bluetooth: btqca: isolate optional WCN3990 firmware naming
+
+Pinned base: LineageOS/android_kernel_xiaomi_sdm845
+aa8adfe9bf212c6e93238a86980b4024da4f819a.
+
+Adapt only the family-aware version and filename decisions from
+aadebac4639d84ee51a12f2a1706fea1e4760b81 and
+4219d4686875fdd83df3da00fda5ff0551e0a2d7.
+Use the old struct; retain its ABI and ROME-only entry point.
+With the option selected, reject an all-zero version rather than
+returning the earlier successful request status without setup.
+No new firmware request, UART command, DT binding or power transition.
+The WCN3990 branch has no live caller in this patch.
+---
+diff --git a/drivers/bluetooth/Kconfig b/drivers/bluetooth/Kconfig
+index 70ed8d95b3ac..4ccd20d05714 100644
+--- a/drivers/bluetooth/Kconfig
++++ b/drivers/bluetooth/Kconfig
+@@ -168,6 +168,16 @@
+ 	  devices.
+ 
+ 	  Say Y here to compile support for QCA protocol.
++
++config BT_QCA_WCN3990_FW_PLAN
++	bool "Experimental QCA firmware name planner (no board enablement)"
++	depends on BT_HCIUART_QCA
++	default n
++	help
++	  Use a family-aware filename planner for the existing ROME caller.
++	  This adds only the WCN3990 name mapping; there is no WCN3990
++	  transport or power owner here. Do not select this to enable a
++	  board. Keep disabled unless testing the isolated backport.
+ 
+ config BT_HCIUART_AG6XX
+ 	bool "Intel AG6XX protocol support"
+diff --git a/drivers/bluetooth/btqca.c b/drivers/bluetooth/btqca.c
+index 7cd4d1ea06e9..ad8022dee8b0 100644
+--- a/drivers/bluetooth/btqca.c
++++ b/drivers/bluetooth/btqca.c
+@@ -24,6 +24,9 @@
+ #include <net/bluetooth/hci_core.h>
+ 
+ #include "btqca.h"
++#ifdef CONFIG_BT_QCA_WCN3990_FW_PLAN
++#include "btqca_fwplan.h"
++#endif
+ 
+ #define VERSION "0.1"
+ 
+@@ -386,6 +389,10 @@
+ 
+ 	/* Get ROME version information */
+ 	err = rome_patch_ver_req(hdev, &rome_ver);
++#ifdef CONFIG_BT_QCA_WCN3990_FW_PLAN
++	if (!err && !rome_ver)
++		err = -EILSEQ;
++#endif
+ 	if (err < 0 || rome_ver == 0) {
+ 		BT_ERR("%s: Failed to get version 0x%x", hdev->name, err);
+ 		return err;
+@@ -395,8 +402,14 @@
+ 
+ 	/* Download rampatch file */
+ 	config.type = TLV_TYPE_PATCH;
++#ifdef CONFIG_BT_QCA_WCN3990_FW_PLAN
++	err = btqca_plan_name(&config, BTQCA_FW_ROME, rome_ver);
++	if (err)
++		return err;
++#else
+ 	snprintf(config.fwname, sizeof(config.fwname), "qca/rampatch_%08x.bin",
+ 		 rome_ver);
++#endif
+ 	err = rome_download_firmware(hdev, &config);
+ 	if (err < 0) {
+ 		BT_ERR("%s: Failed to download patch (%d)", hdev->name, err);
+@@ -408,8 +421,14 @@
+ 
+ 	/* Download NVM configuration */
+ 	config.type = TLV_TYPE_NVM;
++#ifdef CONFIG_BT_QCA_WCN3990_FW_PLAN
++	err = btqca_plan_name(&config, BTQCA_FW_ROME, rome_ver);
++	if (err)
++		return err;
++#else
+ 	snprintf(config.fwname, sizeof(config.fwname), "qca/nvm_%08x.bin",
+ 		 rome_ver);
++#endif
+ 	err = rome_download_firmware(hdev, &config);
+ 	if (err < 0) {
+ 		BT_ERR("%s: Failed to download NVM (%d)", hdev->name, err);
+diff --git a/drivers/bluetooth/btqca_fwplan.h b/drivers/bluetooth/btqca_fwplan.h
+new file mode 100644
+index 000000000000..5be26cd92dab
+--- /dev/null
++++ b/drivers/bluetooth/btqca_fwplan.h
+@@ -0,0 +1,62 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * QCA UART firmware names only. Based on Linux aadebac4639d and
++ * 4219d4686875 (Balakrishna Godavarthi). No data is requested here.
++ * Include after btqca.h. The caller must identify the family separately.
++ */
++#ifndef BTQCA_FW_PLAN_H
++#define BTQCA_FW_PLAN_H
++
++enum btqca_fw_family {
++	BTQCA_FW_ROME = 1,
++	BTQCA_FW_WCN3990,
++};
++
++/* soc_ver uses the existing host-order packed SoC/ROM version. */
++static inline int btqca_plan_name(struct rome_config *cfg,
++				  enum btqca_fw_family family, u32 soc_ver)
++{
++	unsigned int rom;
++	int len;
++
++	if (!cfg)
++		return -EINVAL;
++
++	cfg->fwname[0] = '\0';
++	if (!soc_ver)
++		return -EILSEQ;
++	if (cfg->type != TLV_TYPE_PATCH && cfg->type != TLV_TYPE_NVM)
++		return -EINVAL;
++
++	switch (family) {
++	case BTQCA_FW_ROME:
++		if (cfg->type == TLV_TYPE_PATCH)
++			len = snprintf(cfg->fwname, sizeof(cfg->fwname),
++				       "qca/rampatch_%08x.bin", soc_ver);
++		else
++			len = snprintf(cfg->fwname, sizeof(cfg->fwname),
++				       "qca/nvm_%08x.bin", soc_ver);
++		break;
++	case BTQCA_FW_WCN3990:
++		/* Take bits 11:8 and 3:0, not the complete low byte. */
++		rom = ((soc_ver >> 4) & 0xf0) | (soc_ver & 0x0f);
++		if (cfg->type == TLV_TYPE_PATCH)
++			len = snprintf(cfg->fwname, sizeof(cfg->fwname),
++				       "qca/crbtfw%02x.tlv", rom);
++		else
++			len = snprintf(cfg->fwname, sizeof(cfg->fwname),
++				       "qca/crnv%02x.bin", rom);
++		break;
++	default:
++		return -EOPNOTSUPP;
++	}
++
++	if (len < 0 || (unsigned int)len >= sizeof(cfg->fwname)) {
++		cfg->fwname[0] = '\0';
++		return len < 0 ? len : -ENAMETOOLONG;
++	}
++
++	return 0;
++}
++
++#endif

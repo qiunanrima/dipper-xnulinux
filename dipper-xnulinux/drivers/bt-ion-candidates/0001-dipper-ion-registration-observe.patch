@@ -1,0 +1,113 @@
+diff --git a/drivers/staging/android/ion/Kconfig b/drivers/staging/android/ion/Kconfig
+index 3ae8285..b9fd051 100644
+--- a/drivers/staging/android/ion/Kconfig
++++ b/drivers/staging/android/ion/Kconfig
+@@ -59,6 +59,16 @@ config ION_MSM
+ 	  cache maintenance, and a custom ioctl/compat_ioctl. Enable
+ 	  utility functions used by ion_system_heap.
+ 
++config XNL49_DIPPER_ION_DIAG
++	bool "Dipper: trace ION registration and heap add counts"
++	depends on ION=y && ION_MSM=y && PRINTK && !ION_DUMMY
++	default n
++	help
++	  Emit a short registration status and counts at MSM ION probe.
++	  These messages do not assert userspace access, heap usability
++	  or cross-device buffer sharing. No new device or file is added.
++	  Leave this disabled unless diagnosing Dipper bring-up.
++
+ config ALLOC_BUFFERS_IN_4K_CHUNKS
+ 	bool "Turns off allocation optimization and allocate only 4K pages"
+ 	depends on ARCH_QCOM && ION
+diff --git a/drivers/staging/android/ion/ion.c b/drivers/staging/android/ion/ion.c
+index fca1d26..33a67c8 100644
+--- a/drivers/staging/android/ion/ion.c
++++ b/drivers/staging/android/ion/ion.c
+@@ -2130,6 +2130,9 @@ struct ion_device *ion_device_create(long (*custom_ioctl)
+ 	idev->dev.parent = NULL;
+ 	ret = misc_register(&idev->dev);
+ 	if (ret) {
++#ifdef CONFIG_XNL49_DIPPER_ION_DIAG
++		pr_info("mi8ion1 misc rc=%d\n", ret);
++#endif
+ 		pr_err("ion: failed to register misc device.\n");
+ 		kfree(idev);
+ 		return ERR_PTR(ret);
+@@ -2159,6 +2162,10 @@ debugfs_done:
+ 	plist_head_init(&idev->heaps);
+ 	idev->clients = RB_ROOT;
+ 	ion_root_client = &idev->clients;
++#ifdef CONFIG_XNL49_DIPPER_ION_DIAG
++	/* Delay the success marker until the core setup is complete. */
++	pr_info("mi8ion1 misc rc=0\n");
++#endif
+ 	return idev;
+ }
+ EXPORT_SYMBOL(ion_device_create);
+@@ -2166,6 +2173,9 @@ EXPORT_SYMBOL(ion_device_create);
+ void ion_device_destroy(struct ion_device *dev)
+ {
+ 	misc_deregister(&dev->dev);
++#ifdef CONFIG_XNL49_DIPPER_ION_DIAG
++	pr_info("mi8ion1 misc detached\n");
++#endif
+ 	debugfs_remove_recursive(dev->debug_root);
+ 	/* XXX need to free the heaps and clients ? */
+ 	kfree(dev);
+diff --git a/drivers/staging/android/ion/msm/msm_ion.c b/drivers/staging/android/ion/msm/msm_ion.c
+index 8740b33..d852930 100644
+--- a/drivers/staging/android/ion/msm/msm_ion.c
++++ b/drivers/staging/android/ion/msm/msm_ion.c
+@@ -1134,11 +1134,18 @@ static int msm_ion_probe(struct platform_device *pdev)
+ 	unsigned int pdata_needs_to_be_freed;
+ 	int err = -1;
+ 	int i;
++#ifdef CONFIG_XNL49_DIPPER_ION_DIAG
++	unsigned int add_calls = 0, system_add = 0;
++#endif
+ 
+ 	if (pdev->dev.of_node) {
+ 		pdata = msm_ion_parse_dt(pdev);
+-		if (IS_ERR(pdata))
++		if (IS_ERR(pdata)) {
++#ifdef CONFIG_XNL49_DIPPER_ION_DIAG
++			pr_info("mi8ion1 dt rc=%ld\n", PTR_ERR(pdata));
++#endif
+ 			return PTR_ERR(pdata);
++		}
+ 		pdata_needs_to_be_freed = 1;
+ 	} else {
+ 		pdata = pdev->dev.platform_data;
+@@ -1188,6 +1195,12 @@ static int msm_ion_probe(struct platform_device *pdev)
+ 		}
+ 
+ 		ion_device_add_heap(new_dev, heaps[i]);
++#ifdef CONFIG_XNL49_DIPPER_ION_DIAG
++		/* Count completed calls, not allocations or heap usability. */
++		add_calls++;
++		if (heap_data->id == ION_SYSTEM_HEAP_ID)
++			system_add++;
++#endif
+ 	}
+ 	if (pdata_needs_to_be_freed)
+ 		free_pdata(pdata);
+@@ -1200,12 +1213,19 @@ static int msm_ion_probe(struct platform_device *pdev)
+ 	idev = new_dev;
+ 
+ 	show_mem_notifier_register(&msm_ion_nb);
++#ifdef CONFIG_XNL49_DIPPER_ION_DIAG
++	pr_info("mi8ion1 probe_end add_calls=%u expected=%d system_add=%u\n",
++		add_calls, num_heaps, system_add);
++#endif
+ 	return 0;
+ 
+ out:
+ 	kfree(heaps);
+ 	if (pdata_needs_to_be_freed)
+ 		free_pdata(pdata);
++#ifdef CONFIG_XNL49_DIPPER_ION_DIAG
++	pr_info("mi8ion1 probe_abort rc=%d\n", err);
++#endif
+ 	return err;
+ }
+ 
