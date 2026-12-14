@@ -1,0 +1,19 @@
+{
+  "commit": "aa8adfe9bf212c6e93238a86980b4024da4f819a",
+  "repo": "LineageOS/android_kernel_xiaomi_sdm845",
+  "files": {
+    "Makefile": "44614e01f96ca4ba9647c6ee0451ec74543da060f28ac3c50efd385e53ea960e",
+    "arch/arm64/Makefile": "393c2411256f52831fb9e60d46ba376e333e985240c5fc9b26d7950dad17b3f3",
+    "drivers/Makefile": "b1ce11a547066d39f15ba84f479c506e54458e9e4e00fc2ed545f3bb241da3f0",
+    "fs/sysfs/file.c": "8bb71179f6c63be8b83f2170974f1c7807f7d5636e5fcc79ad0af07ea91099ca",
+    "include/linux/errno.h": "e2be2427deeb6658dfcc0cdf1036524284231dac378160edd9dd1806988683a4",
+    "include/linux/kernel.h": "faac957896f7baa62e7f6d6f20362a1c9dd94231694718daa84a577011bd4bce",
+    "include/linux/kobject.h": "fb3a55f94fb844d1b014bd5edce2ac4c8b11c5e0f5db0b5fc21d83a2a1049b75",
+    "include/linux/notifier.h": "378430679240cc83d0a3b4cd83aa3515096116f5978f7ae09336f53c3ea57054",
+    "include/linux/sysfs.h": "40ac8778a03b832b30fb687ccc16851962e8e8363818c18d455bf03fdade7072",
+    "sound/Kconfig": "fb7262032c8f8b5ca76c64ea6c5efe2fddba1c03ef6ade947109b87b25d48984",
+    "sound/Makefile": "1864b596f6e1b867447f78d657b1aef0d7521e7362267718a9b9dbca70fa37b2",
+    "sound/soc/Kconfig": "9c5d796659664fcd6ec4380653db148b975a1b251ac78431b3f92d6c710940af",
+    "techpack/Kbuild": "d75b353638a200c81d47981dc66bc490584a8dba9529f6b26896e04e3d3bd5bc"
+  }
+}

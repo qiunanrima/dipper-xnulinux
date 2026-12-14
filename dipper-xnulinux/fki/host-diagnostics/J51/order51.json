@@ -1,0 +1,38 @@
+{
+  "revision": "86cd8e53fa486995955ea5b564d11f0d4c0f7ff5",
+  "sha256": "2c28f1d7196de2166f8aa9fcd53d66f101ca588a73ad87549c5cfcf96bf36b54",
+  "checked_lines": [
+    2560,
+    2561,
+    2562,
+    2569,
+    2598,
+    2600,
+    2601,
+    2602,
+    2604,
+    2605,
+    2606,
+    2608,
+    2609,
+    2610,
+    2632,
+    2633,
+    2659,
+    2660,
+    2666
+  ],
+  "deletions_rejected": 19,
+  "projection": [
+    "A",
+    "B",
+    "channel",
+    "C",
+    "-C",
+    "-A",
+    "-B",
+    "-channel"
+  ],
+  "full_guest": false,
+  "full_teardown": false
+}

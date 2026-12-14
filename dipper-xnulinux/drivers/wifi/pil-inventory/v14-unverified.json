@@ -1,0 +1,12 @@
+{
+  "schema": "mi8-v14-cold-inventory-v1",
+  "origin": "redacted-observation",
+  "source": "unknown",
+  "route": "unknown",
+  "on_time": "unknown",
+  "owner_ref": "unknown",
+  "fallback": "unknown",
+  "inventory_complete": false,
+  "files": {},
+  "phdrs": null
+}

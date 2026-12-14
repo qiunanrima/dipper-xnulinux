@@ -1,0 +1,48 @@
+{
+  "schema": "mi8-v14-cold-inventory-v1",
+  "origin": "synthetic",
+  "source": "modem/image",
+  "route": "kernel-search",
+  "on_time": "yes",
+  "owner_ref": "held",
+  "fallback": "off",
+  "inventory_complete": true,
+  "files": {
+    "modem.mdt": 512,
+    "mba.mbn": 524288,
+    "modem.b02": 100,
+    "modem.b05": 512
+  },
+  "phdrs": [
+    {
+      "kind": "other",
+      "mem": 64,
+      "size": 64
+    },
+    {
+      "kind": "hash",
+      "mem": 256,
+      "size": 256
+    },
+    {
+      "kind": "load",
+      "mem": 128,
+      "size": 100
+    },
+    {
+      "kind": "load",
+      "mem": 32,
+      "size": 0
+    },
+    {
+      "kind": "load",
+      "mem": 0,
+      "size": 0
+    },
+    {
+      "kind": "load",
+      "mem": 512,
+      "size": 512
+    }
+  ]
+}

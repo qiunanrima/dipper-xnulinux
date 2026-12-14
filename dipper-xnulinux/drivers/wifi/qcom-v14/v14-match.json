@@ -1,0 +1,44 @@
+{
+  "scope": "Configuration witness only. Read Android boot header and compressed kernel section of two known no-su images, never ramdisks, firmware or user data. No image or raw config included.",
+  "source_zip_sha256": "af537a26f95d7483a967c83e9dc23859857ebdb80956720a390b016c8a69aeb8",
+  "pinned_kernel_reference": "tools/dipper-twrp-input/build_v14.py",
+  "kernel_section_bytes": 25363696,
+  "display_v14_public_nosu": {
+    "kernel": "dc7c38ed3acbd9cf62e76cf9d5f01522ee1cedc7869f8db44bf0d254d3b4fff6",
+    "cfg": "9dd16a6a58b97bc33d169fb61cd2abb56a8c069a71e7d90652908f1a83c1143e",
+    "cfg_bytes": 138641,
+    "aoa_identical": true,
+    "delta_count": 0,
+    "delta": {},
+    "flags": {
+      "ARM64_4K_PAGES": "y",
+      "ARM64_VA_BITS": "39",
+      "XNL49_HOST_PROBE": "y",
+      "MSM_PIL": "y",
+      "MSM_SUBSYSTEM_RESTART": "y",
+      "MSM_PIL_MSS_QDSP6V5": "y",
+      "ICNSS": "y",
+      "SYSFS": "y",
+      "IKCONFIG": "y"
+    }
+  },
+  "input_v14_public_nosu": {
+    "kernel": "dc7c38ed3acbd9cf62e76cf9d5f01522ee1cedc7869f8db44bf0d254d3b4fff6",
+    "cfg": "9dd16a6a58b97bc33d169fb61cd2abb56a8c069a71e7d90652908f1a83c1143e",
+    "cfg_bytes": 138641,
+    "aoa_identical": true,
+    "delta_count": 0,
+    "delta": {},
+    "flags": {
+      "ARM64_4K_PAGES": "y",
+      "ARM64_VA_BITS": "39",
+      "XNL49_HOST_PROBE": "y",
+      "MSM_PIL": "y",
+      "MSM_SUBSYSTEM_RESTART": "y",
+      "MSM_PIL_MSS_QDSP6V5": "y",
+      "ICNSS": "y",
+      "SYSFS": "y",
+      "IKCONFIG": "y"
+    }
+  }
+}

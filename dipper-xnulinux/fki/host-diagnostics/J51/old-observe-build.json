@@ -1,0 +1,30 @@
+{
+  "mode": "observe",
+  "target": "C30S virt ARM64 4.9.337 4K",
+  "matched_FKI_sources": 14,
+  "image": "e4c9226fedc96d90f508a500636bfda3e6f07bd90bc1a5416569735dc0b0538f",
+  "supervisor_source": "2cfa7834bddb8ab56d8f2cbe7f35ba9300db65461295880cb6c7b13039e35094",
+  "supervisor_header": "a8ef310e69f8a8b0610c12484e653510cd5147b98c09704fea2a87532142c199",
+  "supervisor_object": "5cb6c5ca52c6c885ff90179ae6c180ccb9eb8071bdca382ae8494175fd40a62c",
+  "elf": "e3386cfdaea86842aa208cd526c5f6b4326305d87ab7bd6dcbe3379c9cd46604",
+  "vmlinux_map": "f2cc4ebb9521e8dad896aa1e0e0756adb04a479dd8a74cb273697732fe613693",
+  "fki_imports_added": [],
+  "rng_imports": [
+    "register_random_ready_notifier",
+    "rng_is_initialized",
+    "unregister_random_ready_notifier",
+    "wait_for_random_bytes"
+  ],
+  "one_supervisor": true,
+  "xnu_entry": false,
+  "public_delta": 0,
+  "global_count": 29,
+  "version_words": [
+    "12800bc0",
+    "d65f03c0"
+  ],
+  "caps_words": [
+    "d2800000",
+    "d65f03c0"
+  ]
+}

@@ -1,0 +1,284 @@
+{
+  "ok": {
+    "mode": "observe",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "75031909e6f1be5aabea1a4c11bb55573c3f244507fe9ca87925d1a81da3fdd7",
+    "supervisor_source": "2cfa7834bddb8ab56d8f2cbe7f35ba9300db65461295880cb6c7b13039e35094",
+    "supervisor_header": "99b3fe46af7fa7e18f755619474a062b46015e7745127e395d4dd5197915a072",
+    "supervisor_object": "7782dba3265d5f952981d8f483fe8c7bcdeae40027674e74c2b7db057fdeb700",
+    "elf": "49f2845a0aafdc364911890c15d8f17458d8ce2038a66b3c52abf35196060349",
+    "vmlinux_map": "b582fa36dc4190312a07c8e69a9843b0379da6f85f0b78c1dd565ae4855f2dab",
+    "fki_imports_added": [],
+    "rng_imports": [
+      "register_random_ready_notifier",
+      "rng_is_initialized",
+      "unregister_random_ready_notifier",
+      "wait_for_random_bytes"
+    ],
+    "one_supervisor": true,
+    "xnu_entry": false,
+    "public_delta": 0,
+    "global_count": 29,
+    "version_words": [
+      "12800bc0",
+      "d65f03c0"
+    ],
+    "caps_words": [
+      "d2800000",
+      "d65f03c0"
+    ],
+    "local_header": "b656f2279d76b01091ea5314b96d5494873be65fe1bf9a24a4bfb2a40c6e5b71",
+    "single_event_header": "cc943b3613d0d264ed155332c98345172b1f783e3ba75ee5734246e17eb7d23a"
+  },
+  "abort": {
+    "mode": "stop",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "82f90c79bf184bba6104a04aebc485f3d1fe0df8ea5823db22c609fd35b3e9ba",
+    "supervisor_source": "96a6de14cd6299b5b618fa03089c9b928737e5ac2b6d6639502890c0a2d486c1",
+    "supervisor_header": "a90d5b667953e235cbc13c3ff14d89342791bb073189af051000593a6f2d36e5",
+    "supervisor_object": "11de439ac4e20ab552c69ece7d11a94e568e8a617c788889a0abf207b0a68fd3",
+    "elf": "bc07e388af6893d8ffbbbc0d8a418b050d6f83a14ad948927806ed08f4d4a25f",
+    "vmlinux_map": "247054c2bf3baf526db5576a366ac04a5cda044d7b999e17172b2c5f3132711a",
+    "fki_imports_added": [],
+    "rng_imports": [
+      "register_random_ready_notifier",
+      "rng_is_initialized",
+      "unregister_random_ready_notifier",
+      "wait_for_random_bytes"
+    ],
+    "one_supervisor": true,
+    "xnu_entry": false,
+    "public_delta": 0,
+    "global_count": 29,
+    "version_words": [
+      "12800bc0",
+      "d65f03c0"
+    ],
+    "caps_words": [
+      "d2800000",
+      "d65f03c0"
+    ],
+    "local_header": "b656f2279d76b01091ea5314b96d5494873be65fe1bf9a24a4bfb2a40c6e5b71",
+    "single_event_header": "cc943b3613d0d264ed155332c98345172b1f783e3ba75ee5734246e17eb7d23a"
+  },
+  "missing": {
+    "mode": "observe",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "43b1e0bd6ad988f60e24f8cb2cc94084012a86b266587cb086884e81eaca21ef",
+    "supervisor_source": "2cfa7834bddb8ab56d8f2cbe7f35ba9300db65461295880cb6c7b13039e35094",
+    "supervisor_header": "f6f68fd1d9577904da92938cac61e8ac92d76f594341c52f07d59a24270bf6ad",
+    "supervisor_object": "03d371a5582013cb4b21c93d73efa3a711194b59ed38c0aef62d659e07ecd2f3",
+    "elf": "a8a3c5a0efb59070d5b3094fdde6d9ea1aa7e6666749d006675d2108fa49cabc",
+    "vmlinux_map": "54734dee943f63547cea499b246b2f556a36c3833cf6921b7dc5f52dad630532",
+    "fki_imports_added": [],
+    "rng_imports": [
+      "register_random_ready_notifier",
+      "rng_is_initialized",
+      "unregister_random_ready_notifier",
+      "wait_for_random_bytes"
+    ],
+    "one_supervisor": true,
+    "xnu_entry": false,
+    "public_delta": 0,
+    "global_count": 29,
+    "version_words": [
+      "12800bc0",
+      "d65f03c0"
+    ],
+    "caps_words": [
+      "d2800000",
+      "d65f03c0"
+    ],
+    "local_header": "b656f2279d76b01091ea5314b96d5494873be65fe1bf9a24a4bfb2a40c6e5b71",
+    "single_event_header": "cc943b3613d0d264ed155332c98345172b1f783e3ba75ee5734246e17eb7d23a"
+  },
+  "late": {
+    "mode": "observe",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "8af39af72b3f77f6c00b47e4f2e891ae5c5b12940f45cdfca9f01b7b898da6e9",
+    "supervisor_source": "2cfa7834bddb8ab56d8f2cbe7f35ba9300db65461295880cb6c7b13039e35094",
+    "supervisor_header": "aa53588f00cb3796335465766245b1d5e833a537d05974f027d27fbd4ea4164b",
+    "supervisor_object": "e26a7e62ab3c29e6552f4aa7cfd65768f3caacc20183d281c10b795f55f5a7b6",
+    "elf": "cf79e5e9162a3e0a6993c58b8e1ff99c06eab38f754beabd1b5e091af274a66b",
+    "vmlinux_map": "54734dee943f63547cea499b246b2f556a36c3833cf6921b7dc5f52dad630532",
+    "fki_imports_added": [],
+    "rng_imports": [
+      "register_random_ready_notifier",
+      "rng_is_initialized",
+      "unregister_random_ready_notifier",
+      "wait_for_random_bytes"
+    ],
+    "one_supervisor": true,
+    "xnu_entry": false,
+    "public_delta": 0,
+    "global_count": 29,
+    "version_words": [
+      "12800bc0",
+      "d65f03c0"
+    ],
+    "caps_words": [
+      "d2800000",
+      "d65f03c0"
+    ],
+    "local_header": "b656f2279d76b01091ea5314b96d5494873be65fe1bf9a24a4bfb2a40c6e5b71",
+    "single_event_header": "cc943b3613d0d264ed155332c98345172b1f783e3ba75ee5734246e17eb7d23a"
+  },
+  "timeout": {
+    "mode": "observe",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "7452ccdfcee8414dd76ba93ef3aa560f5a83aa2952c7b149a5a117174eb27924",
+    "supervisor_source": "2cfa7834bddb8ab56d8f2cbe7f35ba9300db65461295880cb6c7b13039e35094",
+    "supervisor_header": "7391dc6ee1ce5e6df47e56dfad0b5071ab65c8cd42c0d883db5b04b21167be0c",
+    "supervisor_object": "02b737df5eb0db67dabab5006af1cf881c3baad45b7ffeab8c673c573213aa20",
+    "elf": "c4bc2354c0af78d5f1f7136abf0eefe43426554259afec1ab1423dfdc7ab5b42",
+    "vmlinux_map": "b97b1ce3af8964ab559a78f3f92904a9222c19f8199378e56c21819204d1108d",
+    "fki_imports_added": [],
+    "rng_imports": [
+      "register_random_ready_notifier",
+      "rng_is_initialized",
+      "unregister_random_ready_notifier",
+      "wait_for_random_bytes"
+    ],
+    "one_supervisor": true,
+    "xnu_entry": false,
+    "public_delta": 0,
+    "global_count": 29,
+    "version_words": [
+      "12800bc0",
+      "d65f03c0"
+    ],
+    "caps_words": [
+      "d2800000",
+      "d65f03c0"
+    ],
+    "local_header": "b656f2279d76b01091ea5314b96d5494873be65fe1bf9a24a4bfb2a40c6e5b71",
+    "single_event_header": "cc943b3613d0d264ed155332c98345172b1f783e3ba75ee5734246e17eb7d23a"
+  },
+  "consumer": {
+    "mode": "observe",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "4f9b00040db10b8b014b20e1f256bcc1057c0819f731ec9e06fe86055a2a24f0",
+    "supervisor_source": "2cfa7834bddb8ab56d8f2cbe7f35ba9300db65461295880cb6c7b13039e35094",
+    "supervisor_header": "99b3fe46af7fa7e18f755619474a062b46015e7745127e395d4dd5197915a072",
+    "supervisor_object": "7782dba3265d5f952981d8f483fe8c7bcdeae40027674e74c2b7db057fdeb700",
+    "elf": "96b9c69a550c9e29404b67ea89c963d66998e17c6db3977fd0dc540b61db2c7c",
+    "vmlinux_map": "28cdb06d038dd0c3abca510db43e9fcad09c95fe6c05719e96085bb3c6d1e18a",
+    "fki_imports_added": [],
+    "rng_imports": [
+      "register_random_ready_notifier",
+      "rng_is_initialized",
+      "unregister_random_ready_notifier",
+      "wait_for_random_bytes"
+    ],
+    "one_supervisor": true,
+    "xnu_entry": false,
+    "consumer_object": "9dd73ca046ae3f01c18e60e1be38e3b93416611022b60e362f4ff568504bc84a",
+    "consumer_imports": [
+      "__put_task_struct",
+      "complete",
+      "jiffies",
+      "kthread_create_on_node",
+      "kthread_stop",
+      "printk",
+      "rng_is_initialized",
+      "schedule_timeout_uninterruptible",
+      "wait_for_completion_timeout",
+      "wait_for_random_bytes",
+      "wake_up_process"
+    ],
+    "public_delta": 0,
+    "global_count": 29,
+    "version_words": [
+      "12800bc0",
+      "d65f03c0"
+    ],
+    "caps_words": [
+      "d2800000",
+      "d65f03c0"
+    ],
+    "local_header": "b656f2279d76b01091ea5314b96d5494873be65fe1bf9a24a4bfb2a40c6e5b71",
+    "single_event_header": "cc943b3613d0d264ed155332c98345172b1f783e3ba75ee5734246e17eb7d23a"
+  },
+  "j50": {
+    "mode": "observe",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "e4c9226fedc96d90f508a500636bfda3e6f07bd90bc1a5416569735dc0b0538f",
+    "supervisor_source": "2cfa7834bddb8ab56d8f2cbe7f35ba9300db65461295880cb6c7b13039e35094",
+    "supervisor_header": "a8ef310e69f8a8b0610c12484e653510cd5147b98c09704fea2a87532142c199",
+    "supervisor_object": "5cb6c5ca52c6c885ff90179ae6c180ccb9eb8071bdca382ae8494175fd40a62c",
+    "elf": "e3386cfdaea86842aa208cd526c5f6b4326305d87ab7bd6dcbe3379c9cd46604",
+    "vmlinux_map": "f2cc4ebb9521e8dad896aa1e0e0756adb04a479dd8a74cb273697732fe613693",
+    "fki_imports_added": [],
+    "rng_imports": [
+      "register_random_ready_notifier",
+      "rng_is_initialized",
+      "unregister_random_ready_notifier",
+      "wait_for_random_bytes"
+    ],
+    "one_supervisor": true,
+    "xnu_entry": false,
+    "public_delta": 0,
+    "global_count": 29,
+    "version_words": [
+      "12800bc0",
+      "d65f03c0"
+    ],
+    "caps_words": [
+      "d2800000",
+      "d65f03c0"
+    ],
+    "local_header": "a8887d85fad0ccf610682ee3b8460e835541fe392c118e1dad8ea27c2758f855"
+  },
+  "e48": {
+    "mode": "observe",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "0377977b14e3bf0503ab3c159ed0bf11ea426a9e4a1c03f2601e5de5cc9fc8b7",
+    "supervisor_source": "92398b956889acb44e68dc4fc3a7e1be88ce140131b76a5f0e4d074609bad4a5",
+    "supervisor_header": "b0e03c16d40ad8251fe912303062f550f93b7acbf109210994a7e101eb5d7c44",
+    "supervisor_object": "497d25954d27ffa5d07cc6f28c19c5a3591a1ccd309480529da2f403e4fbf38b",
+    "elf": "bc0da8f62b615e7fcf1edbaa68200abbee4a7d7f73d9edb4b7b913108b09c51e",
+    "vmlinux_map": "e125ccef41f9a3512af1e420d96ef2bcdfd4a6488bb24d8ff91151ea98d79c6b",
+    "fki_imports_added": [],
+    "rng_imports": [
+      "register_random_ready_notifier",
+      "rng_is_initialized",
+      "unregister_random_ready_notifier",
+      "wait_for_random_bytes"
+    ],
+    "one_supervisor": true,
+    "xnu_entry": false,
+    "public_delta": 0,
+    "global_count": 29,
+    "version_words": [
+      "12800bc0",
+      "d65f03c0"
+    ],
+    "caps_words": [
+      "d2800000",
+      "d65f03c0"
+    ]
+  },
+  "off": {
+    "mode": "off",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "73b116fb45a14389eb01ae4d33eac7c2a69eca3fd96709e4bce2c560fd9212f7",
+    "supervisor_source": "f3faa0e9773f42b4f2d5927c56e0fb79f4a749142ce06226c704a96a4e261a5d",
+    "supervisor_header": "93e4f543a0f2a03e097b3bdb2a78ca2130d97c3fdd1c66295efa0823e4303820",
+    "supervisor_object": "e6b4ba789a4dd3201721611cee3bbd49576d4a514d76057498c6d1902d1dd7ab",
+    "elf": "af7d5142c53b4db0673778e91f503a979546413df61770bd48a87f9816b4d3ca",
+    "vmlinux_map": "bcc208ae2a2ca9fb2c328e9cab7c71844d2ded28acb58266505bd829c590d2e4",
+    "fki_imports_added": [],
+    "rng_imports": [],
+    "one_supervisor": true,
+    "xnu_entry": false
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "observe": {
+    "mode": "observe",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "f969f48eb638a7e785d3ffd1a638b1ea4f4cc863b494840547d3a8e66c697ee9",
+    "supervisor_source": "92398b956889acb44e68dc4fc3a7e1be88ce140131b76a5f0e4d074609bad4a5",
+    "supervisor_header": "60348ec49a9fc8b61e6cab6bd09d0b3ef2ab61f066239ccf4ee855dd33d3a0bf",
+    "supervisor_object": "2163323302b41d646a20b22eacc4145646d0f4d6cbcbb7d9ba9a2e92e536ecfe",
+    "elf": "ee4a1337afbcf13ca9c756be35e932265cc7d9bdbfdb315e71e9ca15e327d95d",
+    "vmlinux_map": "bae3c75bb2787de68cba5e43736ddae416c81a4c75e9070b003fd7ae73d8edaf",
+    "fki_imports_added": [],
+    "rng_imports": [
+      "register_random_ready_notifier",
+      "rng_is_initialized",
+      "unregister_random_ready_notifier",
+      "wait_for_random_bytes"
+    ],
+    "one_supervisor": true,
+    "xnu_entry": false,
+    "public_delta": 0,
+    "global_count": 29,
+    "version_words": [
+      "12800bc0",
+      "d65f03c0"
+    ],
+    "caps_words": [
+      "d2800000",
+      "d65f03c0"
+    ]
+  },
+  "stop": {
+    "mode": "stop",
+    "target": "C30S virt ARM64 4.9.337 4K",
+    "matched_FKI_sources": 14,
+    "image": "0a0a4612774b99bd5f9382649881191079d01f52d63e131cc289a520f1f9234b",
+    "supervisor_source": "5175b2c8f6d035c971e5d754292972d36e935972fbce531b8621fc5616704410",
+    "supervisor_header": "26542efe7e472ab8e86dffd60b9c0786692190f1b3ad020a0501b43a02cc1365",
+    "supervisor_object": "79abadaa7d75037df445131a43e64de097593239659a1165e2a982450a08b336",
+    "elf": "a895fab4b5851fc2778474a017e15e7027fcaef62e81d9122a851712ee38eadc",
+    "vmlinux_map": "fcd2bf7875dfa734485e8ec463e05d1bff8da1ee2bdf2b85e70838f5bd53fbdd",
+    "fki_imports_added": [],
+    "rng_imports": [
+      "register_random_ready_notifier",
+      "rng_is_initialized",
+      "unregister_random_ready_notifier",
+      "wait_for_random_bytes"
+    ],
+    "one_supervisor": true,
+    "xnu_entry": false,
+    "public_delta": 0,
+    "global_count": 29,
+    "version_words": [
+      "12800bc0",
+      "d65f03c0"
+    ],
+    "caps_words": [
+      "d2800000",
+      "d65f03c0"
+    ]
+  }
+}

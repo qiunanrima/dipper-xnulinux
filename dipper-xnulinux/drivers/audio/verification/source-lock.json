@@ -1,0 +1,30 @@
+{
+  "commit": "aa8adfe9bf212c6e93238a86980b4024da4f819a",
+  "repo": "LineageOS/android_kernel_xiaomi_sdm845",
+  "files": {
+    "arch/arm64/Kconfig": "6c4e1737c502494a4e0c59a49cd2b17c279d529e8770db712200cb7dc291085e",
+    "include/linux/moduleparam.h": "6bbc45c960d6c548644d39894d23d66f232f1aa99595e8f3f61a5f68fe5d1c25",
+    "include/linux/printk.h": "07dc905ce79fd718e13aa2c51577fb6ad46cb9abfd6639e8553e88a490cb79cf",
+    "include/linux/spinlock.h": "2034fdf80d02ca179a61c119bf75d8fc2cc24c429dad7c600cff29d7b1f7fc88",
+    "include/linux/spinlock_types.h": "922161d8ae25cde39e8f902bba039bb0eacd0d253d6f2d65bf88baf2516556bc",
+    "kernel/params.c": "fcb5d6c6d0e851942c977f027a2c9e7db1f9cd8a042878d35df4a73afdcd1b3c",
+    "lib/Kconfig.debug": "3e062607accd2ee52f95158c5b1a5240d0ee2167d518c4fa8ba36df3fe086d27",
+    "sound/core/Kconfig": "078c6e4397ef8654157d27f61d77f726df9766a84dbe6d4678ff2807b584d9d9",
+    "techpack/audio/Makefile": "5caa6dd533e86c7ec47ce832496ea45a3f59b006b155dc2ec52053dddda697b4",
+    "techpack/audio/asoc/Makefile": "5feb135c8c55d784fecb3246a893182896965883f1ca394b275f39a92afd4af4",
+    "techpack/audio/asoc/sdm845.c": "aa8e156e45d800bdab5645d52134c1528cb6aac9aecde0ed6fa55041e7b7f5af",
+    "techpack/audio/config/sdm845auto.conf": "719191da32ddf2a88445a3a2ac7a33935831cd2feb9c92b5784d5614ff8f6f4e",
+    "techpack/audio/config/sdm845autoconf.h": "d5283e820e2b0812740dc16cdccf78c8ed1c826602209d55d2ee5d5a9f746d63",
+    "techpack/audio/dsp/Makefile": "57463936ad37457f3330a6ba04be1b8247712e26c78741860432d7c19cbac50e",
+    "techpack/audio/dsp/audio_notifier.c": "59f94a4963f3716a661b764eb3c52339393c2a2b4e032f3141eb335604ada2d5",
+    "techpack/audio/dsp/audio_pdr.c": "2312dc72b6a904cdd447dd2d3d8053b6a489abe481147943d71593e92ccb229b",
+    "techpack/audio/dsp/audio_pdr.h": "83cfa32e5e1e417324b1f790c90b7430d5a19f30cd7631fb448b83ca469ed1e0",
+    "techpack/audio/dsp/audio_ssr.c": "da482245730e4690d7e3b551885908b954ef92e08a7cf6505e1f0f04c03d8dda",
+    "techpack/audio/dsp/audio_ssr.h": "a3b043e9807c03812dc63ff2780e6312ba5bfb0dc3e3b3f142a2d596a2241cec",
+    "techpack/audio/include/dsp/audio_notifier.h": "6043d3ec7665765d341d60f7b4e2b8fcd9ea57dd94d9989d7af5c8adef4af137",
+    "techpack/audio/include/ipc/apr.h": "6802ede54f7af798cd73e33d3a435cc5f2ed50c82fc16a7c54cc59b783606802",
+    "techpack/audio/ipc/Makefile": "637455f5f31595d8acf14597620ceeb1be438e20e33d798648cd7351ba3440cd",
+    "techpack/audio/ipc/apr.c": "4f0e7e6003051ccbb243b932c4213db0c8a7caab546dcd5f093948e19b80acad",
+    "techpack/audio/ipc/apr_v2.c": "f8714d8226051f5902177b15db371ef7088650bbb679b839e070393d787f937b"
+  }
+}

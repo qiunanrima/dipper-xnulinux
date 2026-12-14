@@ -1,0 +1,34 @@
+{
+  "mode": "observe",
+  "target": "C30S virt ARM64 4.9.337 4K",
+  "matched_FKI_sources": 14,
+  "image": "defc74ded96ae45f59374eec7a1c51e66919d5cdc2d9b5f688d39c1e77a657fc",
+  "supervisor_source": "e10a8bef7810f95e091d0d3f9ab825443bd6e2585462aaf3ee5f66e11c3206a2",
+  "supervisor_header": "902780cedde45b8bbf0784928b611d9a22813cf8c7651f19eb0e8f38b7111825",
+  "supervisor_object": "c6a4da2370df06f706c3680bf126e28eca10076fce361776c3425e94e52a4ac5",
+  "elf": "784a2a33b29daa1694d43f95bc820db9bc38608b9bbc1ba493ced7297ebce431",
+  "vmlinux_map": "d990ed45d4dee5e0d132246733e42ec3427a518c2a3c9890b5eb4ea22c0e1b41",
+  "fki_imports_added": [],
+  "rng_imports": [
+    "register_random_ready_notifier",
+    "rng_is_initialized",
+    "unregister_random_ready_notifier",
+    "wait_for_random_bytes"
+  ],
+  "one_supervisor": true,
+  "xnu_entry": false,
+  "consumer_object": "9dd73ca046ae3f01c18e60e1be38e3b93416611022b60e362f4ff568504bc84a",
+  "consumer_imports": [
+    "__put_task_struct",
+    "complete",
+    "jiffies",
+    "kthread_create_on_node",
+    "kthread_stop",
+    "printk",
+    "rng_is_initialized",
+    "schedule_timeout_uninterruptible",
+    "wait_for_completion_timeout",
+    "wait_for_random_bytes",
+    "wake_up_process"
+  ]
+}
