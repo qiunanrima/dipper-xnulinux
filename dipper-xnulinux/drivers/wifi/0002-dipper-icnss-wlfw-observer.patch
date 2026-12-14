@@ -1,0 +1,284 @@
+diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
+index b211394..581f2a3 100644
+--- a/drivers/soc/qcom/Kconfig
++++ b/drivers/soc/qcom/Kconfig
+@@ -699,6 +699,18 @@ config ICNSS
+           control messages to FW over QMI channel. It is also responsible for
+           handling WLAN PD restart notifications.
+ 
++config XNL49_DIPPER_WLFW_WATCH
++	bool "Dipper passive ICNSS WLFW lifecycle summary"
++	depends on ARCH_SDM845 && SYSFS
++	depends on ICNSS = y && MSM_QMI_INTERFACE = y
++	default n
++	help
++	  Count notifier registration, server arrivals, event handling and
++	  firmware-ready indications in the existing ICNSS path. Expose
++	  per-boot totals in a read-only platform driver attribute. This
++	  does not request power, start a service or replay an event.
++	  For single-instance Dipper diagnostics only. If unsure, say N.
++
+ config ICNSS_DEBUG
+         bool "ICNSS debug support"
+         depends on ICNSS
+diff --git a/drivers/soc/qcom/icnss.c b/drivers/soc/qcom/icnss.c
+index 95b9b3c..ca4565a 100644
+--- a/drivers/soc/qcom/icnss.c
++++ b/drivers/soc/qcom/icnss.c
+@@ -52,6 +52,7 @@
+ #include <linux/thermal.h>
+ 
+ #include "wlan_firmware_service_v01.h"
++#include "icnss_wlfw_watch.h"
+ 
+ #ifdef CONFIG_ICNSS_DEBUG
+ unsigned long qmi_timeout = 10000;
+@@ -2147,6 +2148,7 @@ static void icnss_qmi_wlfw_clnt_ind(struct qmi_handle *handle,
+ 
+ 	switch (msg_id) {
+ 	case QMI_WLFW_FW_READY_IND_V01:
++		mi8w2_mark(MI8W2_READY_IND);
+ 		icnss_driver_event_post(ICNSS_DRIVER_EVENT_FW_READY_IND,
+ 					0, NULL);
+ 		break;
+@@ -2219,6 +2221,7 @@ static int icnss_driver_event_server_arrive(void *data)
+ 	}
+ 
+ 	set_bit(ICNSS_WLFW_QMI_CONNECTED, &penv->state);
++	mi8w2_mark(MI8W2_CONNECTED);
+ 
+ 	icnss_pr_info("QMI Server Connected: state: 0x%lx\n", penv->state);
+ 
+@@ -2784,12 +2787,15 @@ static void icnss_driver_event_work(struct work_struct *work)
+ 
+ 		switch (event->type) {
+ 		case ICNSS_DRIVER_EVENT_SERVER_ARRIVE:
++			mi8w2_mark(MI8W2_WORK_IN);
+ 			ret = icnss_driver_event_server_arrive(event->data);
++			mi8w2_mark(ret ? MI8W2_WORK_ERR : MI8W2_WORK_OK);
+ 			break;
+ 		case ICNSS_DRIVER_EVENT_SERVER_EXIT:
+ 			ret = icnss_driver_event_server_exit(event->data);
+ 			break;
+ 		case ICNSS_DRIVER_EVENT_FW_READY_IND:
++			mi8w2_mark(MI8W2_READY_WORK);
+ 			ret = icnss_driver_event_fw_ready_ind(event->data);
+ 			break;
+ 		case ICNSS_DRIVER_EVENT_REGISTER_DRIVER:
+@@ -2848,18 +2854,23 @@ static int icnss_qmi_wlfw_clnt_svc_event_notify(struct notifier_block *this,
+ {
+ 	int ret = 0;
+ 
+-	if (!penv)
++	if (!penv) {
++		mi8w2_null(code);
+ 		return -ENODEV;
++	}
+ 
+ 	icnss_pr_dbg("Event Notify: code: %ld", code);
+ 
+ 	switch (code) {
+ 	case QMI_SERVER_ARRIVE:
++		mi8w2_mark(MI8W2_OTHER_PASS);
+ 		ret = icnss_driver_event_post(ICNSS_DRIVER_EVENT_SERVER_ARRIVE,
+ 					      0, NULL);
++		mi8w2_mark(ret ? MI8W2_POST_ERR : MI8W2_POST_OK);
+ 		break;
+ 
+ 	case QMI_SERVER_EXIT:
++		mi8w2_mark(MI8W2_EXIT_PASS);
+ 		set_bit(ICNSS_FW_DOWN, &penv->state);
+ 		icnss_ignore_qmi_timeout(true);
+ 		ret = icnss_driver_event_post(ICNSS_DRIVER_EVENT_SERVER_EXIT,
+@@ -5011,10 +5022,12 @@ static int icnss_probe(struct platform_device *pdev)
+ 	INIT_WORK(&priv->qmi_recv_msg_work, icnss_qmi_wlfw_clnt_notify_work);
+ 	INIT_LIST_HEAD(&priv->event_list);
+ 
++	mi8w2_mark(MI8W2_BEGIN);
+ 	ret = qmi_svc_event_notifier_register(WLFW_SERVICE_ID_V01,
+ 					      WLFW_SERVICE_VERS_V01,
+ 					      WLFW_SERVICE_INS_ID_V01,
+ 					      &wlfw_clnt_nb);
++	mi8w2_mark(ret < 0 ? MI8W2_REG_ERR : MI8W2_REG_OK);
+ 	if (ret < 0) {
+ 		icnss_pr_err("Notifier register failed: %d\n", ret);
+ 		goto out_destroy_wq;
+@@ -5030,6 +5043,7 @@ static int icnss_probe(struct platform_device *pdev)
+ 			     ret);
+ 
+ 	penv = priv;
++	mi8w2_mark(MI8W2_PUBLISHED);
+ 
+ 	init_completion(&priv->unblock_shutdown);
+ 
+@@ -5049,6 +5063,7 @@ out:
+ 
+ static int icnss_remove(struct platform_device *pdev)
+ {
++	mi8w2_mark(MI8W2_REMOVE);
+ 	icnss_pr_info("Removing driver: state: 0x%lx\n", penv->state);
+ 
+ 	device_init_wakeup(&penv->pdev->dev, false);
+@@ -5225,6 +5240,8 @@ static struct platform_driver icnss_driver = {
+ 
+ static int __init icnss_initialize(void)
+ {
++	int ret;
++
+ 	icnss_ipc_log_context = ipc_log_context_create(NUM_LOG_PAGES,
+ 						       "icnss", 0);
+ 	if (!icnss_ipc_log_context)
+@@ -5235,11 +5252,15 @@ static int __init icnss_initialize(void)
+ 	if (!icnss_ipc_log_long_context)
+ 		icnss_pr_err("Unable to create log long context\n");
+ 
+-	return platform_driver_register(&icnss_driver);
++	ret = platform_driver_register(&icnss_driver);
++	if (!ret)
++		mi8w2_create(&icnss_driver.driver);
++	return ret;
+ }
+ 
+ static void __exit icnss_exit(void)
+ {
++	mi8w2_destroy(&icnss_driver.driver);
+ 	platform_driver_unregister(&icnss_driver);
+ 	ipc_log_context_destroy(icnss_ipc_log_context);
+ 	icnss_ipc_log_context = NULL;
+diff --git a/drivers/soc/qcom/icnss_wlfw_watch.h b/drivers/soc/qcom/icnss_wlfw_watch.h
+new file mode 100644
+index 0000000..c246c34
+--- /dev/null
++++ b/drivers/soc/qcom/icnss_wlfw_watch.h
+@@ -0,0 +1,131 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef ICNSS_WLFW_WATCH_H
++#define ICNSS_WLFW_WATCH_H
++
++#ifdef CONFIG_XNL49_DIPPER_WLFW_WATCH
++#include <linux/device.h>
++#include <linux/interrupt.h>
++#include <linux/kernel.h>
++#include <linux/sched.h>
++#include <linux/spinlock.h>
++
++/*
++ * Dipper 4.9: count only existing code paths. Static, single built-in
++ * instance. No pointer into ICNSS, notifier, QMI message or work item.
++ * Never hold the observer lock across calls to those subsystems.
++ */
++enum mi8w2_event {
++	MI8W2_BEGIN, MI8W2_REG_OK, MI8W2_REG_ERR, MI8W2_PUBLISHED,
++	MI8W2_REMOVE, MI8W2_SYNC_NULL, MI8W2_SYNC_PASS,
++	MI8W2_OTHER_NULL, MI8W2_OTHER_PASS, MI8W2_EXIT_NULL, MI8W2_EXIT_PASS,
++	MI8W2_POST_OK, MI8W2_POST_ERR, MI8W2_WORK_IN, MI8W2_WORK_OK,
++	MI8W2_WORK_ERR, MI8W2_CONNECTED, MI8W2_READY_IND,
++	MI8W2_READY_WORK, MI8W2_COUNT
++};
++
++struct mi8w2_snapshot {
++	unsigned int n[MI8W2_COUNT];
++	unsigned int invalid;
++};
++
++static DEFINE_SPINLOCK(mi8w2_lock);
++static struct mi8w2_snapshot mi8w2;
++/* Equality only; current stays alive until the registration call returns. */
++static struct task_struct *mi8w2_owner;
++static bool mi8w2_attr_created;
++
++static void mi8w2_mark(enum mi8w2_event e)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&mi8w2_lock, flags);
++	switch (e) {
++	case MI8W2_BEGIN:
++		/* A retry or overlapping registration is not one lifecycle. */
++		if (mi8w2.n[MI8W2_BEGIN]) {
++			mi8w2.invalid = 1;
++			mi8w2_owner = NULL;
++		} else {
++			mi8w2_owner = current;
++		}
++		break;
++	case MI8W2_REG_OK:
++	case MI8W2_REG_ERR:
++		if (mi8w2_owner != current)
++			mi8w2.invalid = 1;
++		mi8w2_owner = NULL;
++		break;
++	case MI8W2_OTHER_NULL:
++	case MI8W2_OTHER_PASS:
++		/* Not just "registration in progress": exclude another task. */
++		if (mi8w2_owner == current && !in_interrupt())
++			e = e == MI8W2_OTHER_NULL ? MI8W2_SYNC_NULL :
++				MI8W2_SYNC_PASS;
++		break;
++	default:
++		break;
++	}
++	if (mi8w2.n[e] == ~0U)
++		mi8w2.invalid = 1;
++	else
++		mi8w2.n[e]++;
++	spin_unlock_irqrestore(&mi8w2_lock, flags);
++}
++
++/* Called inside the original !penv branch; never re-sample penv. */
++static void mi8w2_null(unsigned long code)
++{
++	if (code == QMI_SERVER_ARRIVE)
++		mi8w2_mark(MI8W2_OTHER_NULL);
++	else if (code == QMI_SERVER_EXIT)
++		mi8w2_mark(MI8W2_EXIT_NULL);
++}
++
++static ssize_t mi8w2_show(struct device_driver *drv, char *buf)
++{
++	struct mi8w2_snapshot s;
++	unsigned long flags;
++
++	(void)drv;
++	spin_lock_irqsave(&mi8w2_lock, flags);
++	s = mi8w2;
++	spin_unlock_irqrestore(&mi8w2_lock, flags);
++
++	return scnprintf(buf, PAGE_SIZE,
++		"mi8w2 reg=%u reg_ok=%u reg_err=%u published=%u remove=%u "
++		"sync_null=%u sync_pass=%u other_null=%u other_pass=%u "
++		"exit_null=%u exit_pass=%u post_ok=%u post_err=%u "
++		"work_in=%u work_ok=%u work_err=%u connected=%u "
++		"ready_ind=%u ready_work=%u invalid=%u\n",
++		s.n[MI8W2_BEGIN], s.n[MI8W2_REG_OK], s.n[MI8W2_REG_ERR],
++		s.n[MI8W2_PUBLISHED], s.n[MI8W2_REMOVE],
++		s.n[MI8W2_SYNC_NULL], s.n[MI8W2_SYNC_PASS],
++		s.n[MI8W2_OTHER_NULL], s.n[MI8W2_OTHER_PASS],
++		s.n[MI8W2_EXIT_NULL], s.n[MI8W2_EXIT_PASS],
++		s.n[MI8W2_POST_OK], s.n[MI8W2_POST_ERR],
++		s.n[MI8W2_WORK_IN], s.n[MI8W2_WORK_OK], s.n[MI8W2_WORK_ERR],
++		s.n[MI8W2_CONNECTED], s.n[MI8W2_READY_IND],
++		s.n[MI8W2_READY_WORK], s.invalid);
++}
++
++static DRIVER_ATTR(mi8w2, 0400, mi8w2_show, NULL);
++
++static void mi8w2_create(struct device_driver *drv)
++{
++	/* Optional diagnostic failure must not change registration status. */
++	mi8w2_attr_created = !driver_create_file(drv, &driver_attr_mi8w2);
++}
++
++static void mi8w2_destroy(struct device_driver *drv)
++{
++	if (mi8w2_attr_created)
++		driver_remove_file(drv, &driver_attr_mi8w2);
++}
++
++#else
++#define mi8w2_mark(e) do { } while (0)
++#define mi8w2_null(code) do { } while (0)
++#define mi8w2_create(drv) do { } while (0)
++#define mi8w2_destroy(drv) do { } while (0)
++#endif
++#endif

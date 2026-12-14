@@ -1,0 +1,451 @@
+diff --git a/sound/core/Kconfig b/sound/core/Kconfig
+index 9749f9e8b45c525d1560ddf467bf6a9cdcdffa72..ec188c80fdbbda792efda7460a43294e0474dc53 100644
+--- a/sound/core/Kconfig
++++ b/sound/core/Kconfig
+@@ -218,6 +218,17 @@ config SND_PCM_XRUN_DEBUG
+ 	  sound clicking when system is loaded, it may help to determine
+ 	  the process or driver which causes the scheduling gaps.
+ 
++config XNL49_DIPPER_AUDIO_WATCH
++	bool "Passive Dipper ADSP / Tavil registration snapshot"
++	depends on ARCH_SDM845 && SND_SOC=y && SYSFS && DEBUG_KERNEL
++	default n
++	help
++	  Observe existing built-in audio registration events without
++	  requesting services or devices. Expose a read-only summary
++	  at /sys/kernel/mi8a1. Intended only for the Dipper reference
++	  configuration with the vendor SDM845 audio techpack.
++	  This can affect event timing. If unsure, say N.
++
+ config SND_VMASTER
+ 	bool
+ 
+diff --git a/techpack/audio/asoc/sdm845.c b/techpack/audio/asoc/sdm845.c
+index c68d4f837c00d33ff265751480245beb0915a21c..0651f6c79950ab6bcb35a6a712abbf8fecedba06 100644
+--- a/techpack/audio/asoc/sdm845.c
++++ b/techpack/audio/asoc/sdm845.c
+@@ -20,6 +20,9 @@
+ #include <linux/slab.h>
+ #include <linux/io.h>
+ #include <linux/module.h>
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++#include <dsp/mi8_audio_watch.h>
++#endif
+ #include <linux/input.h>
+ #include <linux/of_device.h>
+ #include <linux/pm_qos.h>
+@@ -7396,6 +7399,10 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
+ 		ret = -EINVAL;
+ 		goto err;
+ 	}
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	if (card == &snd_soc_card_tavil_msm)
++		mi8a_record(MI8A_TAVIL, 1);
++#endif
+ 	card->dev = &pdev->dev;
+ 	platform_set_drvdata(pdev, card);
+ 	snd_soc_card_set_drvdata(card, pdata);
+@@ -7461,15 +7468,27 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
+ 	}
+ 
+ 	ret = msm_populate_dai_link_component_of_node(card);
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	if (card == &snd_soc_card_tavil_msm)
++		mi8a_record(MI8A_LINK_RET, ret);
++#endif
+ 	if (ret) {
+ 		ret = -EPROBE_DEFER;
+ 		goto err;
+ 	}
+ 	ret = msm_init_wsa_dev(pdev, card);
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	if (card == &snd_soc_card_tavil_msm)
++		mi8a_record(MI8A_WSA_RET, ret);
++#endif
+ 	if (ret)
+ 		goto err;
+ 
+ 	ret = devm_snd_soc_register_card(&pdev->dev, card);
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	if (card == &snd_soc_card_tavil_msm)
++		mi8a_record(MI8A_CARD_RET, ret);
++#endif
+ 	if (ret == -EPROBE_DEFER) {
+ 		if (codec_reg_done)
+ 			ret = -EINVAL;
+@@ -7587,9 +7606,17 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
+ 		pdata->us_n_power = NULL;
+ 	}
+ 
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	if (card == &snd_soc_card_tavil_msm)
++		mi8a_record(MI8A_PROBE_RET, 0);
++#endif
+ 	return 0;
+ err:
+ 	msm_release_pinctrl(pdev);
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	if (card == &snd_soc_card_tavil_msm)
++		mi8a_record(MI8A_PROBE_RET, ret);
++#endif
+ 	devm_kfree(&pdev->dev, pdata);
+ 	return ret;
+ }
+diff --git a/techpack/audio/dsp/Makefile b/techpack/audio/dsp/Makefile
+index d6ba8621d7316e71a22ce435092ae6081c625c15..817d42f082ffa3e07bbd626662701dade6f66066 100644
+--- a/techpack/audio/dsp/Makefile
++++ b/techpack/audio/dsp/Makefile
+@@ -5,6 +5,7 @@ obj-$(CONFIG_MSM_ADSP_LOADER) += adsp-loader.o
+ obj-$(CONFIG_MSM_QDSP6_SSR) += audio_ssr.o
+ obj-$(CONFIG_MSM_QDSP6_PDR) += audio_pdr.o
+ obj-$(CONFIG_MSM_QDSP6_NOTIFIER) += audio_notifier.o
++obj-$(CONFIG_XNL49_DIPPER_AUDIO_WATCH) += mi8_audio_watch.o
+ obj-$(CONFIG_MSM_ULTRASOUND) += usf.o usfcdev.o q6usm.o
+ 
+ ifeq ($(CONFIG_ARCH_SDM845), y)
+diff --git a/techpack/audio/dsp/audio_notifier.c b/techpack/audio/dsp/audio_notifier.c
+index a1b5d1e6f8bd706f53162b8e2fe1f4c45c9c1136..aaaca60a103305b258dae920a5c6f2a96fd3173c 100644
+--- a/techpack/audio/dsp/audio_notifier.c
++++ b/techpack/audio/dsp/audio_notifier.c
+@@ -11,6 +11,9 @@
+  */
+ 
+ #include <linux/module.h>
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++#include <dsp/mi8_audio_watch.h>
++#endif
+ #include <linux/slab.h>
+ #include <soc/qcom/scm.h>
+ #include <soc/qcom/subsystem_notif.h>
+@@ -36,6 +39,13 @@ struct client_data {
+ 	int                     service;
+ 	int                     domain;
+ };
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++static bool mi8a_is_apr(const struct client_data *client)
++{
++	return client->domain == AUDIO_NOTIFIER_ADSP_DOMAIN &&
++	       !strcmp(client->client_name, "apr_adsp");
++}
++#endif
+ 
+ /*
+  * Used for each service and domain combination
+@@ -246,6 +256,9 @@ static int audio_notifer_reg_client_service(struct client_data *client_data,
+ 	int ret = 0;
+ 	int domain = client_data->domain;
+ 	struct audio_notifier_cb_data data;
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	int mi8a_rc;
++#endif
+ 
+ 	switch (service) {
+ 	case AUDIO_NOTIFIER_SSR_SERVICE:
+@@ -268,10 +281,18 @@ static int audio_notifer_reg_client_service(struct client_data *client_data,
+ 	}
+ 
+ 	client_data->service = service;
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	mi8a_rc =
++#endif
+ 	srcu_notifier_chain_register(
+ 		&service_data[service][domain].client_nb_list,
+ 		client_data->nb);
+ 	service_data[service][domain].num_of_clients++;
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	if (mi8a_is_apr(client_data))
++		mi8a_record(service == AUDIO_NOTIFIER_PDR_SERVICE ?
++			     MI8A_CHAIN_PDR : MI8A_CHAIN_SSR, mi8a_rc);
++#endif
+ 
+ 	pr_debug("%s: registered client %s on service %s, current state 0x%x\n",
+ 		__func__, client_data->client_name,
+@@ -307,6 +328,13 @@ static int audio_notifer_reg_client(struct client_data *client_data)
+ 
+ 	/* Search through services to find a valid one to register client on. */
+ 	for (; service >= 0; service--) {
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++		if (service == AUDIO_NOTIFIER_PDR_SERVICE &&
++		    client_data->service == NO_SERVICE &&
++		    mi8a_is_apr(client_data))
++			mi8a_record(MI8A_PDR_STATE,
++				     service_data[service][domain].state);
++#endif
+ 		/* If a service is not initialized, wait for it to come up. */
+ 		if (service_data[service][domain].state == UNINIT_SERVICE)
+ 			goto done;
+@@ -328,7 +356,17 @@ static int audio_notifer_reg_client(struct client_data *client_data)
+ 				__func__, client_data->client_name,
+ 				service_data[service][domain].name);
+ 
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++		if (mi8a_is_apr(client_data))
++			mi8a_record(service == AUDIO_NOTIFIER_PDR_SERVICE ?
++				     MI8A_TRY_PDR : MI8A_TRY_SSR, 1);
++#endif
+ 		ret = audio_notifer_reg_client_service(client_data, service);
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++		if (mi8a_is_apr(client_data))
++			mi8a_record(service == AUDIO_NOTIFIER_PDR_SERVICE ?
++				     MI8A_RET_PDR : MI8A_RET_SSR, ret);
++#endif
+ 		if (ret < 0)
+ 			pr_err("%s: client %s failed to register on service %s",
+ 				__func__, client_data->client_name,
+@@ -410,6 +448,9 @@ static int audio_notifer_pdr_callback(struct notifier_block *this,
+ 	pr_debug("%s: Audio PDR framework state 0x%lx\n",
+ 		__func__, opcode);
+ 	mutex_lock(&notifier_mutex);
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	mi8a_record(MI8A_FRAMEWORK, opcode == AUDIO_PDR_FRAMEWORK_UP);
++#endif
+ 	if (opcode == AUDIO_PDR_FRAMEWORK_DOWN)
+ 		audio_notifer_disable_service(AUDIO_NOTIFIER_PDR_SERVICE);
+ 	else
+@@ -580,6 +621,11 @@ int audio_notifier_register(char *client_name, int domain,
+ 	list_add_tail(&client_data->list, &client_list);
+ 	mutex_unlock(&notifier_mutex);
+ done:
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	if (client_name && domain == AUDIO_NOTIFIER_ADSP_DOMAIN &&
++	    !strcmp(client_name, "apr_adsp"))
++		mi8a_record(MI8A_SUB_RET, ret);
++#endif
+ 	return ret;
+ }
+ EXPORT_SYMBOL(audio_notifier_register);
+@@ -609,6 +655,9 @@ static int __init audio_notifier_init(void)
+ 	int ret;
+ 
+ 	ret = audio_pdr_register(&pdr_nb);
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	mi8a_record(MI8A_PDR_INIT, ret);
++#endif
+ 	if (ret < 0) {
+ 		pr_debug("%s: PDR register failed, ret = %d, disable service\n",
+ 			__func__, ret);
+diff --git a/techpack/audio/dsp/audio_pdr.c b/techpack/audio/dsp/audio_pdr.c
+index 0edcf0233efb015817fb42feb3dbdd5030c01671..528b1d53d684a5d656a12b2664b8c3e32c632223 100644
+--- a/techpack/audio/dsp/audio_pdr.c
++++ b/techpack/audio/dsp/audio_pdr.c
+@@ -11,6 +11,9 @@
+  */
+ 
+ #include <linux/module.h>
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++#include <dsp/mi8_audio_watch.h>
++#endif
+ #include <linux/slab.h>
+ #include <soc/qcom/service-locator.h>
+ #include <soc/qcom/service-notifier.h>
+@@ -135,6 +138,9 @@ static int __init audio_pdr_late_init(void)
+ 		audio_pdr_services[AUDIO_PDR_DOMAIN_ADSP].client_name,
+ 		audio_pdr_services[AUDIO_PDR_DOMAIN_ADSP].service_name,
+ 		&audio_pdr_locator_nb);
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	mi8a_record(MI8A_LOC_RET, ret);
++#endif
+ 	if (ret < 0) {
+ 		pr_err("%s get_service_location failed ret %d\n",
+ 			__func__, ret);
+diff --git a/techpack/audio/dsp/mi8_audio_watch.c b/techpack/audio/dsp/mi8_audio_watch.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..eab5105c27e7dd529457b6b2fb3b24da31059d9b
+--- /dev/null
++++ b/techpack/audio/dsp/mi8_audio_watch.c
+@@ -0,0 +1,107 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Dipper: a passive snapshot, not a hardware or service control. */
++#include <linux/errno.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/kobject.h>
++#include <linux/mm.h>
++#include <linux/spinlock.h>
++#include <linux/sysfs.h>
++#include <dsp/mi8_audio_watch.h>
++
++struct mi8a_slot {
++	unsigned int count, first_seq, last_seq;
++	int first_value, last_value;
++};
++
++struct mi8a_snapshot {
++	unsigned int seq, overflow;
++	struct mi8a_slot slot[MI8A_NR];
++};
++
++static const char * const mi8a_names[MI8A_NR] = {
++	[MI8A_PDR_INIT] = "pdr_init",
++	[MI8A_LOC_RET] = "loc_ret",
++	[MI8A_FRAMEWORK] = "framework",
++	[MI8A_PDR_STATE] = "pdr_state",
++	[MI8A_TRY_PDR] = "try_pdr",
++	[MI8A_TRY_SSR] = "try_ssr",
++	[MI8A_CHAIN_PDR] = "chain_pdr",
++	[MI8A_CHAIN_SSR] = "chain_ssr",
++	[MI8A_RET_PDR] = "ret_pdr",
++	[MI8A_RET_SSR] = "ret_ssr",
++	[MI8A_SUB_RET] = "sub_ret",
++	[MI8A_APR_UP] = "apr_up",
++	[MI8A_GATE] = "gate",
++	[MI8A_WORK] = "work",
++	[MI8A_POP_RET] = "pop_ret",
++	[MI8A_TAVIL] = "tavil",
++	[MI8A_LINK_RET] = "link_ret",
++	[MI8A_WSA_RET] = "wsa_ret",
++	[MI8A_CARD_RET] = "card_ret",
++	[MI8A_PROBE_RET] = "probe_ret",
++};
++
++static struct mi8a_snapshot mi8a;
++static DEFINE_RAW_SPINLOCK(mi8a_lock);
++
++/* Leaf lock only. Never sleep, format, allocate or call a driver here. */
++void mi8a_record(enum mi8a_event id, int value)
++{
++	struct mi8a_slot *p;
++	unsigned long flags;
++
++	raw_spin_lock_irqsave(&mi8a_lock, flags);
++	if ((unsigned int)id >= MI8A_NR || mi8a.seq == ~0U) {
++		mi8a.overflow = 1;
++		goto out;
++	}
++	p = &mi8a.slot[id];
++	p->last_seq = ++mi8a.seq;
++	p->last_value = value;
++	if (!p->count) {
++		p->first_seq = p->last_seq;
++		p->first_value = value;
++	}
++	p->count++;
++out:
++	raw_spin_unlock_irqrestore(&mi8a_lock, flags);
++}
++
++static ssize_t mi8a_show(struct kobject *kobj, struct kobj_attribute *attr,
++			 char *buf)
++{
++	struct mi8a_snapshot snap;
++	unsigned long flags;
++	int i, len;
++
++	/* One snapshot. Never hold the lock across formatting or sysfs. */
++	BUILD_BUG_ON(64 + MI8A_NR * 80 > PAGE_SIZE);
++	raw_spin_lock_irqsave(&mi8a_lock, flags);
++	snap = mi8a;
++	raw_spin_unlock_irqrestore(&mi8a_lock, flags);
++
++	len = scnprintf(buf, PAGE_SIZE, "mi8a1 seq=%u overflow=%u",
++			snap.seq, snap.overflow);
++	for (i = 0; i < MI8A_NR; i++) {
++		const struct mi8a_slot *p = &snap.slot[i];
++
++		len += scnprintf(buf + len, PAGE_SIZE - len,
++				 " %s=%u:%u:%d:%u:%d", mi8a_names[i],
++				 p->count, p->first_seq, p->first_value,
++				 p->last_seq, p->last_value);
++	}
++	return len + scnprintf(buf + len, PAGE_SIZE - len, "\n");
++}
++
++static struct kobj_attribute mi8a_attr =
++	__ATTR(mi8a1, 0400, mi8a_show, NULL);
++
++static int __init mi8a_init(void)
++{
++	/* A failure here is local to this independent diagnostic initcall. */
++	if (!kernel_kobj || !kernel_kobj->sd)
++		return -ENODEV;
++	return sysfs_create_file(kernel_kobj, &mi8a_attr.attr);
++}
++late_initcall(mi8a_init);
+diff --git a/techpack/audio/include/dsp/mi8_audio_watch.h b/techpack/audio/include/dsp/mi8_audio_watch.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5735f8375e6b39165838bfaa5cc48ea61e9ca538
+--- /dev/null
++++ b/techpack/audio/include/dsp/mi8_audio_watch.h
+@@ -0,0 +1,32 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __DIPPER_MI8_AUDIO_WATCH_H
++#define __DIPPER_MI8_AUDIO_WATCH_H
++
++/* Private to built-in SDM845 audio. No exports or callback ownership. */
++enum mi8a_event {
++	MI8A_PDR_INIT,
++	MI8A_LOC_RET,
++	MI8A_FRAMEWORK,
++	MI8A_PDR_STATE,
++	MI8A_TRY_PDR,
++	MI8A_TRY_SSR,
++	MI8A_CHAIN_PDR,
++	MI8A_CHAIN_SSR,
++	MI8A_RET_PDR,
++	MI8A_RET_SSR,
++	MI8A_SUB_RET,
++	MI8A_APR_UP,
++	MI8A_GATE,
++	MI8A_WORK,
++	MI8A_POP_RET,
++	MI8A_TAVIL,
++	MI8A_LINK_RET,
++	MI8A_WSA_RET,
++	MI8A_CARD_RET,
++	MI8A_PROBE_RET,
++	MI8A_NR
++};
++
++void mi8a_record(enum mi8a_event id, int value);
++
++#endif
+diff --git a/techpack/audio/ipc/apr.c b/techpack/audio/ipc/apr.c
+index 9febea9fee063cd9722403b1eb8c1875e36e2c45..6574d21eb99538f6abb26b5a20050e2b0d314054 100644
+--- a/techpack/audio/ipc/apr.c
++++ b/techpack/audio/ipc/apr.c
+@@ -12,6 +12,9 @@
+ 
+ #include <linux/kernel.h>
+ #include <linux/module.h>
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++#include <dsp/mi8_audio_watch.h>
++#endif
+ #include <linux/types.h>
+ #include <linux/uaccess.h>
+ #include <linux/spinlock.h>
+@@ -285,8 +288,14 @@ static void apr_add_child_devices(struct work_struct *work)
+ {
+ 	int ret;
+ 
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	mi8a_record(MI8A_WORK, 1);
++#endif
+ 	ret = of_platform_populate(apr_priv->dev->of_node,
+ 			NULL, NULL, apr_priv->dev);
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	mi8a_record(MI8A_POP_RET, ret);
++#endif
+ 	 if (ret)
+ 		dev_dbg(apr_priv->dev, "%s: failed to add child nodes, ret=%d\n",
+ 			 __func__, ret);
+@@ -300,6 +309,9 @@ static void apr_adsp_up(void)
+ 		wake_up(&dsp_wait);
+ 
+ 	spin_lock(&apr_priv->apr_lock);
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++	mi8a_record(MI8A_GATE, apr_priv->is_initial_boot);
++#endif
+ 	if (apr_priv->is_initial_boot)
+ 		schedule_work(&apr_priv->add_chld_dev_work);
+ 	spin_unlock(&apr_priv->apr_lock);
+@@ -1021,6 +1033,10 @@ static int apr_notifier_service_cb(struct notifier_block *this,
+ 			apr_adsp_down(opcode);
+ 		break;
+ 	case AUDIO_NOTIFIER_SERVICE_UP:
++#ifdef CONFIG_XNL49_DIPPER_AUDIO_WATCH
++		if (cb_data->domain == AUDIO_NOTIFIER_ADSP_DOMAIN)
++			mi8a_record(MI8A_APR_UP, cb_data->service);
++#endif
+ 		if (cb_data->domain == AUDIO_NOTIFIER_MODEM_DOMAIN)
+ 			apr_modem_up();
+ 		else

@@ -1,0 +1,142 @@
+diff --git a/drivers/input/touchscreen/fts_521/Kconfig b/drivers/input/touchscreen/fts_521/Kconfig
+index 871f46f..478ca29 100644
+--- a/drivers/input/touchscreen/fts_521/Kconfig
++++ b/drivers/input/touchscreen/fts_521/Kconfig
+@@ -8,6 +8,16 @@ config TOUCHSCREEN_ST_FTS_V521
+ 
+ 	  To compile this driver as a module, choose M here: the
+ 
++config TOUCHSCREEN_ST_FTS_V521_INIT_LOG
++	bool "Report ST FTS V521 initialization stages"
++	depends on TOUCHSCREEN_ST_FTS_V521 && PRINTK
++	default n
++	help
++	  Log initialization stages and existing status values. No touch
++	  data, firmware contents or new control interfaces are exposed.
++	  This does not disable the original automatic firmware path.
++	  If unsure, say N.
++
+ config TOUCHSCREEN_ST_DEBUG_FS
+ 	tristate "St core driver module"
+ 	depends on TOUCHSCREEN_ST_FTS_V521
+diff --git a/drivers/input/touchscreen/fts_521/fts.c b/drivers/input/touchscreen/fts_521/fts.c
+index 4722476..213f0d4 100644
+--- a/drivers/input/touchscreen/fts_521/fts.c
++++ b/drivers/input/touchscreen/fts_521/fts.c
+@@ -88,6 +88,14 @@
+ #include "./../ndt_core.h"
+ #endif
+ 
++/* Status only. Never inspect event data or change the initialization path. */
++#ifdef CONFIG_TOUCHSCREEN_ST_FTS_V521_INIT_LOG
++#define fts_init_mark(_info, _fmt, ...) \
++	dev_info((_info)->dev, "fts-init-v1 " _fmt "\n", ##__VA_ARGS__)
++#else
++#define fts_init_mark(_info, _fmt, ...) do { } while (0)
++#endif
++
+ /**
+  * Event handler installer helpers
+  */
+@@ -3466,6 +3474,7 @@ int fts_fw_update(struct fts_ts_info *info, const char *fw_name, int force)
+ 	pr_info("Fw Auto Update is starting...\n");
+ 
+ 	ret = fts_crc_check();
++	fts_init_mark(info, "stage=crc_check rc=%d", ret);
+ 	if (ret > OK) {
+ 		pr_err("%s: CRC Error or NO FW!\n", __func__);
+ 		crc_status = ret;
+@@ -3556,6 +3565,7 @@ int fts_fw_update(struct fts_ts_info *info, const char *fw_name, int force)
+ 
+ 	if (init_type != NO_INIT) {
+ 		error = fts_chip_initialization(info, init_type);
++		fts_init_mark(info, "stage=chip_init rc=%d", error);
+ 		if (error < OK) {
+ 			pr_err("%s: Cannot initialize the chip ERROR %08X\n",
+ 				__func__, error);
+@@ -3563,6 +3573,7 @@ int fts_fw_update(struct fts_ts_info *info, const char *fw_name, int force)
+ 	}
+ 
+ 	error = fts_init_sensing(info);
++	fts_init_mark(info, "stage=sense_return rc=%d", error);
+ 	if (error < OK) {
+ 		pr_err("Cannot initialize the hardware device ERROR %08X\n",
+ 			 error);
+@@ -3628,6 +3639,7 @@ static int fts_interrupt_install(struct fts_ts_info *info)
+ 
+ 	if (!info->event_dispatch_table) {
+ 		pr_err("OOM allocating event dispatch table\n");
++		fts_init_mark(info, "stage=irq_table_oom");
+ 		return -ENOMEM;
+ 	}
+ 
+@@ -3644,14 +3656,17 @@ static int fts_interrupt_install(struct fts_ts_info *info)
+ 
+ 	/* disable interrupts in any case */
+ 	error = fts_disableInterrupt();
++	fts_init_mark(info, "stage=irq_mask rc=%d", error);
+ 	pr_info("%s Interrupt Mode\n", __func__);
+ 	if (request_threaded_irq(info->client->irq, NULL, fts_event_handler, info->board->irq_flags,
+ 			 FTS_TS_DRV_NAME, info)) {
+ 		pr_err("Request irq failed\n");
+ 		kfree(info->event_dispatch_table);
+ 		error = -EBUSY;
++		fts_init_mark(info, "stage=irq_request_failed");
+ 	} else {
+ 		disable_irq(info->client->irq);
++		fts_init_mark(info, "stage=irq_requested_masked");
+ 	}
+ 
+ 	return error;
+@@ -3783,15 +3798,19 @@ static int fts_init_sensing(struct fts_ts_info *info)
+ 	int error = 0;
+ #ifdef CONFIG_DRM
+ 	error |= drm_register_client(&info->notifier);
++	fts_init_mark(info, "stage=drm_notifier rc=%d", error);
+ #endif
+ 	error |= fts_interrupt_install(info);
++	fts_init_mark(info, "stage=after_irq aggregate=%d", error);
+ 	error |= fts_mode_handler(info, 0);
++	fts_init_mark(info, "stage=after_mode aggregate=%d", error);
+ #ifdef CONFIG_INPUT_PRESS_NDT
+ 	error |= setScanMode(SCAN_MODE_ACTIVE, 0x00);
+ 	mdelay(WAIT_AFTER_SENSEOFF);
+ 	error |= setScanMode(SCAN_MODE_ACTIVE, 0x01);
+ #endif
+ 	error |= fts_enableInterrupt();
++	fts_init_mark(info, "stage=after_enable aggregate=%d", error);
+ 
+ 	if (error < OK)
+ 		pr_err("%s Init after Probe error (ERROR = %08X)\n",
+@@ -5288,6 +5307,7 @@ static int fts_probe(struct spi_device *client)
+ 
+ 	/* register the multi-touch input device */
+ 	error = input_register_device(info->input_dev);
++	fts_init_mark(info, "stage=input_register rc=%d", error);
+ 	if (error) {
+ 		pr_err("ERROR: No such input device\n");
+ 		error = -ENODEV;
+@@ -5321,6 +5341,7 @@ static int fts_probe(struct spi_device *client)
+ 	/* init hardware device */
+ 	pr_info("Device Initialization:\n");
+ 	error = fts_init(info);
++	fts_init_mark(info, "stage=controller_init rc=%d", error);
+ 	if (error < OK) {
+ 		pr_err("Cannot initialize the device ERROR %08X\n", error);
+ 		error = -ENODEV;
+@@ -5373,6 +5394,7 @@ static int fts_probe(struct spi_device *client)
+ 
+ #ifdef FW_UPDATE_ON_PROBE
+ 	pr_info("FW Update and Sensing Initialization:\n");
++	fts_init_mark(info, "stage=fw_path_enter");
+ 	error = fts_fw_update(info, NULL, 0);
+ 	if (error < OK) {
+ 		pr_err("Cannot execute fw upgrade the device ERROR %08X\n",
+@@ -5456,6 +5478,7 @@ static int fts_probe(struct spi_device *client)
+ #endif
+ 
+ 	pr_info("Probe Finished!\n");
++	fts_init_mark(info, "stage=probe_return_ok");
+ 	return OK;
+ 
+ ProbeErrorExit_8:
