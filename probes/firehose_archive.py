@@ -21,6 +21,9 @@ need = s.need
 # Additional anchors at the same pinned public Apple XNU commit. Source
 # references are not linked providers; do not put these in the include path.
 REFS = {
+    "osfmk/kern/clock.c": "001630fcf2089f7f8df7c39ee79f8ba9279b84aa06ec5d8883b016eb15fdc5b1",
+    "osfmk/conf/files": "1e4d676564f5a2cfa6dc2fadd22a034ad9ca4ed267a082e0f4b236f0c2fbe7b6",
+    "config/Mach.exports": "96b5c5dc21e684538180edb88a347033b368fb2b99544227e8142f974cbecc42",
     "libkern/os/log.c": "f1aa9bf4d5a990f8bd5bcd56cd58dc4aea7ccd14b0f19e47e4dbcca294e99b82",
     "bsd/kern/subr_log.c": "736800e5ed3a476a576af3aad76acd333c391a91ef14080a0230c2d3b3ccf800",
     "osfmk/arm64/bcopy.s": "e01aa92db4f9f283e250103e7d20a935e9a707a18cb5d6e4a3b518c3440f7c22",
@@ -89,6 +92,12 @@ def source_map(x, d):
     has(x['makedefs/MakeInc.def'], 860, '-lfirehose_kernel')
     has(x['makedefs/MakeInc.def'], 262, 'arm64e')
     has(x['makedefs/MakeInc.kernel'], 193, '$(LD_KERNEL_LIBS) $(LD_KERNEL_ARCHIVES)')
+    # Check the *candidate* against the pinned public sources only.
+    for line in (946,983):
+        has(d[s.TU], line, 'mach_continuous_time();')
+    has(x['osfmk/kern/clock.c'], 1727, 'mach_continuous_time(void)')
+    need(x['osfmk/conf/files'].splitlines()[115].split()==[b'osfmk/kern/clock.c',b'standard']
+         and x['config/Mach.exports'].splitlines()[30]==b'_mach_continuous_time', 'clock_anchors')
     h = d['os/firehose_buffer_private.h']
     for key, (decl, defn, source, call) in API.items():
         name = '__firehose_' + key + '('
@@ -138,12 +147,70 @@ def slices(cc):
           'other='+str(len(archs)-a-e-v8), 'ABI_or_link_proven=NO')
     return bool(a)
 
+def observe_unmapped(data, records, ordinals, sections, relocs, floor, ceiling):
+    # Diagnostic only. A public source anchor is not a linked provider and
+    # does not enter RUNTIME or the acceptance expression in report().
+    unknown = set(records) - (REQUIRED|REVERSE|set(OTHER)|set(RUNTIME))
+    if len(unknown) != 1:
+        return
+    key, = unknown
+    cls, t, desc, _ = records[key]
+    if cls != 'UND':
+        return
+    label = 'sha256:' + hashlib.sha256(key.encode('ascii')).hexdigest()
+    if key == '_mach_continuous_time' and re.fullmatch(r'_[A-Za-z_][A-Za-z0-9_]{0,45}',key):
+        label = '_mach_continuous_time'
+    # Apple cctools mach-o/{loader.h,reloc.h,arm64/reloc.h}: section_64,
+    # little-endian relocation_info, 24-bit symbol ordinal for r_extern only.
+    # Count references, not executed instructions or linked destinations.
+    bl = b = other = 0
+    seen = set()
+    limit = 65536
+    need(len(relocs) == len(sections)-1 and 0 <= floor <= ceiling <= len(data),
+         'observation_reloc_layout')
+    first = min([off for off,n,_ in relocs if n] + [ceiling])
+    for section, (off, n, flags) in zip(sections[1:], relocs):
+        if not n:
+            continue
+        limit -= n
+        need(limit >= 0 and floor <= off and off+8*n <= ceiling, 'observation_reloc_table')
+        name, seg, base, span, pos = section
+        for index in range(n):
+            addr, bits = struct.unpack_from('<iI', data, off+8*index)
+            if not bits & (1<<27) or bits & 0xffffff != ordinals[key]:
+                continue
+            if bits >> 28 != 2:
+                other += 1
+                continue
+            # Mach-O ARM64_RELOC_BRANCH26 covers both B and BL. Read just
+            # the six opcode bits of the matching original object instruction.
+            need((bits >> 25)&3 == 2 and bits & (1<<24), 'observation_branch26_flags')
+            need((seg.rstrip(b'\0'),name.rstrip(b'\0')) == (b'__TEXT',b'__text')
+                 and flags&0xff == 0 and flags&0x80000400, 'observation_branch26_section')
+            need(0 <= addr <= span-4 and (addr|base|pos)%4 == 0
+                 and floor <= pos and pos+span <= first, 'observation_branch26_range')
+            at = pos+addr
+            need(at not in seen, 'observation_branch26_duplicate')
+            seen.add(at)
+            op = struct.unpack_from('<I',data,at)[0] >> 26
+            need(op in (0b000101,0b100101), 'observation_branch26_opcode')
+            if op == 0b100101:
+                bl += 1
+            else:
+                b += 1
+    print('unmapped_id='+label, 'kind=UND', 'n_type=%02x'%t, 'n_desc=%04x'%desc,
+          'weak_ref='+str(int(bool(desc & 0x40))), 'ref_to_weak='+str(int(bool(desc & 0x80))))
+    print('unmapped_reloc_text_branch26='+str(bl+b), 'BL='+str(bl), 'B='+str(b),
+          'other_external='+str(other), 'provider_linked=NO observation_only=YES')
+
+
 def symbols(data):
     # S70 object_check already enforces MH_OBJECT, CPU subtype 0, iOS deployment,
     # symbol bounds, all section records and the four original strong definitions.
     # Classify all externals again, including the fifth XNU call and reverse edges.
     need(len(data)>=32 and struct.unpack_from('<4I',data)==(0xfeedfacf,0x100000c,0,1),'mh_header')
     count, size = struct.unpack_from('<2I', data, 16)
+    ordinals, relocs = {}, []
     pos, sections, table = 32, [None], None
     need(0<count<=128 and pos+size<=len(data),'mh_lc')
     for _ in range(count):
@@ -153,6 +220,7 @@ def symbols(data):
             ns = struct.unpack_from('<I', data, pos+64)[0]
             need(n==72+80*ns and ns<=255,'mh_sections')
             for j in range(ns):
+                relocs.append(struct.unpack_from('<III',data,pos+72+80*j+56))
                 sections.append(struct.unpack_from('<16s16sQQI',data,pos+72+80*j))
         if kind==2:
             need(n==24 and table is None,'mh_table')
@@ -183,7 +251,9 @@ def symbols(data):
         else:
             need(t==1 and sect==value==0,'mh_not_plain_undefined')
             cls = 'UND'
+        ordinals[name] = i
         records[name] = cls,t,desc,value
+    observe_unmapped(data, records, ordinals, sections, relocs, pos, start)
     return records
 
 
