@@ -599,3 +599,63 @@ jobs:
               print('STOP=probe_staging_or_deadline')
               sys.exit(1)
           PY
+  apple-firehose-archive:
+    name: One public Firehose static archive and runtime slice labels (not XNU)
+    if: github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.repository == 'qiunanrima/xnu-clang-ci' && github.repository_id == '1493452303' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/probe/apple-firehose-archive-v1'
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - name: Check public source calls, sole ARM64 member, symbol index and runtime slice names
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY_ID" = 1493452303
+          test "$GITHUB_REPOSITORY" = qiunanrima/xnu-clang-ci
+          test "$GITHUB_REF" = refs/heads/probe/apple-firehose-archive-v1
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = ARM64
+          test "$(/usr/bin/uname -m)" = arm64
+          umask 077
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer /usr/bin/python3 -I -B -u - "$GITHUB_SHA" <<'PY' 2>/dev/null
+          import hashlib, os, re, subprocess, sys, tempfile
+          from pathlib import Path
+
+          # Fetch only three first-party files at this public commit; no checkout or credentials.
+          def run():
+              head = sys.argv[1]
+              if not re.fullmatch('[a-f0-9]{40}', head):
+                  return 1
+              pins = {
+                  'firehose_archive.py': (15532, '26f503eb0e2f58f8e92826b829c8576544bffa89457487df95e6ee2ed7bec9d6'),
+                  'firehose_projected.py': (17529, '873a832b013e3c69297823ac7000e1f60f1aabdb1c7ec25adc09e9fb1ff756c3'),
+                  'firehose_headers_8796.json': (42716, 'b75c475ecf33c373158254dab1647639e5360fc422b49a47d8109860caee934f'),
+              }
+              env = dict(PATH='/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL='C',
+                         DEVELOPER_DIR='/Applications/Xcode_16.4.app/Contents/Developer')
+              base = 'https://raw.githubusercontent.com/qiunanrima/xnu-clang-ci/' + head + '/probes/'
+              with tempfile.TemporaryDirectory(prefix='source-probe-') as td:
+                  root = Path(td).resolve()
+                  for name, (length, stamp) in pins.items():
+                      p = subprocess.run(['/usr/bin/curl','-q','--proto','=https','--fail','--silent',
+                                          '--max-time','20','--max-filesize',str(length),base+name],
+                                         env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=23)
+                      if p.returncode or len(p.stdout)!=length or hashlib.sha256(p.stdout).hexdigest()!=stamp:
+                          print('STOP=public_probe_file_identity')
+                          return 1
+                      with (root/name).open('xb') as f:
+                          f.write(p.stdout)
+                      (root/name).chmod(0o400)
+                  env['HOME'] = env['TMPDIR'] = str(root)
+                  r = subprocess.run(['/usr/bin/python3','-I','-B','-u',root/'firehose_archive.py'],
+                                     stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL,cwd=root,
+                                     env=env,timeout=270)
+                  return 0 if r.returncode==0 else 1
+          try:
+              sys.exit(run())
+          except Exception:
+              print('STOP=probe_staging_or_deadline')
+              sys.exit(1)
+          PY
