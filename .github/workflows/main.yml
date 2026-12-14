@@ -249,3 +249,294 @@ jobs:
               print('STOP=unexpected_tool_or_io_failure')
               sys.exit(1)
           PY
+  apple-installhdrs:
+    name: Apple XNU public reference installhdrs only (no kernel)
+    if: github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.repository == 'qiunanrima/xnu-clang-ci' && github.repository_id == '1493452303' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/probe/apple-installhdrs-v1'
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - name: Isolated Apple install rules and bounded header evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY_ID" = 1493452303
+          test "$GITHUB_REPOSITORY" = qiunanrima/xnu-clang-ci
+          test "$GITHUB_REF" = refs/heads/probe/apple-installhdrs-v1
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = ARM64
+          test "$(/usr/bin/uname -m)" = arm64
+          umask 077
+          /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer /usr/bin/python3 -I -B -u - <<'PY' 2>/dev/null
+          import hashlib, os, re, resource, selectors, shutil, signal, subprocess, sys, tarfile, tempfile, time
+          from pathlib import Path
+
+          rev = 'c54f35ca767986246321eb901baf8f5ff7923f6a'
+          packed = '9d6462188686400a396f4e4eeffb0560a2115a0b58fc4315ea1a097155e5804c'
+          tree = '7416d31214cb8928ebf3a9941488cef5705b8fe7376510cd5e44d1f1a1f6c1bb'
+          dev = Path('/Applications/Xcode_16.4.app/Contents/Developer')
+          env = {'PATH':'/usr/bin:/bin:/usr/sbin:/sbin', 'LC_ALL':'C', 'DEVELOPER_DIR':str(dev)}
+          end = time.monotonic() + 315
+
+          def need(ok, code):
+              if not ok:
+                  print('STOP=' + code)
+                  raise SystemExit(1)
+
+          def run(args, label, timeout=10):
+              p = subprocess.run(args, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+              need(p.returncode == 0, label)
+              return p.stdout.decode().strip()
+
+          def signed(tool, tag):
+              run(['/usr/bin/codesign', '--verify', '-R', '=anchor apple', tool], 'signature_' + tag)
+
+          def sdk(name, platform, version):
+              args = ['/usr/bin/xcrun', '--sdk', name]
+              root = dev / ('Platforms/' + platform + '.platform/Developer/SDKs')
+              path = Path(run(args + ['--show-sdk-path'], name + '_sdk'))
+              need(path.parent == root and path.name in (platform+'.sdk', platform+version+'.sdk')
+                   and path.is_dir() and path.resolve().parent == root.resolve()
+                   and run(args + ['--show-sdk-version'], name + '_version') in (version,version+'.0'), name + '_identity')
+              return path.resolve()
+
+          def host():
+              signed('/usr/bin/xcrun','xcrun')
+              build = dev / 'usr/bin/xcodebuild'
+              signed(build,'xcodebuild')
+              need(run([build,'-version'],'version') == 'Xcode 16.4\nBuild version 16F6','xcode_version')
+              target, native = sdk('iphoneos','iPhoneOS','18.5'), sdk('macosx','MacOSX','15.5')
+              for label, name in [('macosx','make'),('iphoneos','clang'),('macosx','clang')]:
+                  p = Path(run(['/usr/bin/xcrun','--sdk',label,'--find',name], 'find_' + name))
+                  cc = dev/'Toolchains/XcodeDefault.xctoolchain/usr/bin/clang'
+                  allowed = (cc,) if name == 'clang' else (dev/'usr/bin/make',cc.parent/'make',Path('/usr/bin/make'))
+                  need(p in allowed and p.is_file() and os.access(p,os.X_OK), 'path_' + name)
+                  signed(p,name)
+                  if name == 'make':
+                      make = p
+              # XNU bsd/sys/Makefile:325-333 and make_symbol_aliasing.sh:37-42.
+              av = target/'usr/local/libexec/availability.pl'
+              print('signed_xcrun_xcodebuild_clang_make=YES Xcode=16.4_16F6 hostSDK=15.5 targetSDK=18.5')
+              print('request=DEVELOPMENT_ARM64_BCM2837 subarch=arm64 operation=installhdrs')
+              print('sdk_availability_tool_executable=',int(av.is_file() and os.access(av,os.X_OK)),sep='')
+              return target, native, make, av
+
+          def source(src, archive):
+              need(archive.stat().st_size == 14694295 and hashlib.sha256(archive.read_bytes()).hexdigest() == packed,
+                   'archive_identity')
+              # No extractall, links, devices, inherited owners, case collisions or unbounded contents.
+              names = set()
+              total = 0
+              with tarfile.open(archive, 'r:gz') as tf:
+                  for member in tf:
+                      part = member.name.split('/')
+                      need(part[0] == 'xnu-' + rev and len(member.name) <= 140 and
+                           all(re.fullmatch(r'[A-Za-z0-9_+.@-]+',v) and v not in ('.','..') for v in part) and
+                           member.name.lower() not in names and len(names) < 5329, 'archive_path')
+                      names.add(member.name.lower())
+                      f = src.joinpath(*part[1:])
+                      if member.isdir():
+                          f.mkdir(mode=0o700)
+                          continue
+                      total += member.size
+                      need(member.isfile() and member.mode in (0o664,0o775) and 0 <= member.size <= 2700000 and
+                           total <= 70366487 and len(part) > 1, 'archive_type_or_size')
+                      with tf.extractfile(member) as inp, f.open('xb') as out:
+                          shutil.copyfileobj(inp,out)
+                      f.chmod(0o700 if member.mode == 0o775 else 0o600)
+              need(total == 70366487 and len(names)==5329,'archive_population')
+              files = sorted(p.relative_to(src) for p in src.rglob('*') if p.is_file())
+              h = hashlib.sha256()
+              for rel in files:
+                  h.update(rel.as_posix().encode()+b'\0'+hashlib.sha256((src/rel).read_bytes()).digest())
+              need(len(files)==4995 and h.hexdigest()==tree and (src/'config/MASTER.arm64.bcm2837').is_file(),'source_tree')
+              print('archive_and_tree=verified source_files=4995')
+
+          def diag(data):
+              # Whitelist every emitted component and category. A preliminary tool warning
+              # is not the first non-ignored make stop. No text from the log is forwarded.
+              names = ('availability.pl','make_symbol_aliasing.sh','make_posix_availability.sh',
+                       'copyfile.h','libc.h','Availability.h','TargetConditionals.h','_symbol_aliasing.h',
+                       '_posix_availability.h','string.h','sys/cdefs.h','stdint.h','stdatomic.h',
+                       'mach/port.h','mach/mach_types.h','libstdc++','-lstdc++','getprogname','uint32_t',
+                       'lexer.yy.c','parser.c','kextsymboltool','setsegname','decomment','installfile',
+                       'replacecontents','iig','migcom','mig','unifdef','codesign','clang','bison',
+                       'flex','gm4','xcrun','sw_vers','config')
+              stages = ('INSTALLHDR','IIG','MIG','GENERATE','BISON','FLEX','CC','CODESIGN','LD','INSTALL')
+              kinds = [('sdk_alias_tool','unable to locate'),('missing_header','file not found'),
+                       ('missing_library','library not found'),('missing_library','library \''),
+                       ('link_symbols','undefined symbols'),('tool_lookup','unable to find utility'),
+                       ('unknown_option','unknown argument'),('unknown_flag','unknown warning option'),
+                       ('unsupported','unsupported'),('unavailable','unavailable'),('implicit','implicit declaration'),
+                       ('undeclared','undeclared'),('missing_command','command not found'),
+                       ('missing_file','no such file'),('no_rule','no rule to make'),('parse','parse failure'),
+                       ('permission','permission denied'),('compiler','error:'),('tool','failed'),('stop','***')]
+              reason,stage,component,rule,subject = 'none','none','other','none','other'
+              prefer = 0
+              for row in data.decode(errors='replace').splitlines():
+                  row = re.sub(r'\x1b\[[0-9;]*m','',row)
+                  s = re.match(r'\s*([A-Z]+)\s+',row)
+                  if s and s[1] in stages and prefer < 2:
+                      stage = s[1]
+                      prefer,reason,component = 0,'none','other'
+                  if '(ignored)' in row or 'warning:' in row.lower():
+                      continue
+                  stop = re.search(r'(?:^|[ /])(?:g?make)(?:\[\d+\])?:\s*\*\*\*',row)
+                  if stop:
+                      m = re.search(r'(Makefile|MakeInc\.(?:top|cmd|kernel|rule|dir|def)):(\d{1,5})(?:[:\] ]|$)',row)
+                      if m:
+                          rule = m[1]+':'+m[2]
+                      subject = next((g for g in names if g in row),'other')
+                  low = row.lower()
+                  score = 3 if 'fatal error:' in low or 'unable to locate' in low or 'no rule to make' in low else (
+                      2 if 'error:' in low and 'xcrun:' not in low or 'library not found' in low or 'undefined symbols' in low
+                      else 1 if any(key in low for key in ('command not found','no such file','permission denied',
+                                                           'parse failure','unable to find utility','error:')) else 0)
+                  if score > prefer or stop and not prefer:
+                      reason = next((label for label,txt in kinds if txt in low),'other')
+                      component = next((g for g in names if g in row),'other')
+                      prefer = score
+                  if stop:
+                      break
+              print('first_error_class='+reason,'stage_hint='+stage,'component_hint='+component,
+                    'rule_hint='+rule,'make_target_hint='+subject)
+
+          def measure(root):
+              count = size = host_objs = other_objs = 0
+              for d, _, files in os.walk(root):
+                  for n in files:
+                      p = Path(d)/n
+                      try:
+                          size += p.lstat().st_size
+                      except FileNotFoundError:
+                          continue
+                      count += 1
+                      if p.suffix in ('.o','.a','.dylib','.kc','.kext') or n.endswith('.unstripped'):
+                          if p.is_relative_to(root/'obj/SETUP') and p.suffix=='.o':
+                              host_objs += 1
+                          else:
+                              other_objs += 1
+              return count, size, host_objs, other_objs
+
+          def install(root, target, native, make):
+              # MakeInc.top:444-485: installhdrs depends on setup and MI/MD export, not kernel all.
+              # MakeInc.def:12-34,242-270: select the supported reference tuple and explicit subarch.
+              cmd = [make,'-j1','-r','installhdrs','TARGET_CONFIGS=DEVELOPMENT ARM64 BCM2837',
+                     'ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG=arm64','MAKEJOBS=-j1','KERNEL_BUILDS_IN_PARALLEL=1',
+                     'SDKROOT='+str(target),'HOST_SDKROOT='+str(native),'OBJROOT='+str(root/'obj'),
+                     'DSTROOT='+str(root/'dst'),'SYMROOT='+str(root/'sym')]
+              limit = min(end,time.monotonic()+255)
+              need(limit-time.monotonic()>=210,'budget_before_make')
+              hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+              cap = 32*1024*1024
+              resource.setrlimit(resource.RLIMIT_FSIZE,(cap if hard==resource.RLIM_INFINITY else min(cap,hard),hard))
+              print('installhdrs_attempted=YES')
+              p = subprocess.Popen(cmd,cwd=root/'src',env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT,start_new_session=True)
+              rc = None
+              log = bytearray()
+              watch = time.monotonic()+2
+              try:
+                  with selectors.DefaultSelector() as sel:
+                      sel.register(p.stdout,selectors.EVENT_READ)
+                      while True:
+                          now = time.monotonic()
+                          need(now < limit,'make_timeout')
+                          if now >= watch:
+                              count,size,_,outside = measure(root)
+                              need(count < 48000 and size < 512*1024*1024,'output_cap')
+                              need(not outside,'non_setup_object')
+                              watch = now+3
+                          if sel.select(timeout=0.5):
+                              chunk = os.read(p.stdout.fileno(),65536)
+                              if not chunk:
+                                  break
+                              log.extend(chunk)
+                              need(len(log) <= 8*1024*1024,'log_cap')
+                  rc = p.wait(timeout=5)
+              finally:
+                  if rc is None:
+                      try:
+                          os.killpg(p.pid,signal.SIGKILL)
+                      except ProcessLookupError:
+                          pass
+                      p.wait(timeout=5)
+                  p.stdout.close()
+              count,size,setup,outside = measure(root)
+              print('make_rc='+str(rc),'setup_objects='+str(setup),'non_setup_objects='+str(outside))
+              if rc:
+                  diag(log)
+              need(count < 48000 and size < 512*1024*1024 and not outside,'output_scope')
+              return rc
+
+          def lookup(base):
+              kf = base/'System/Library/Frameworks/Kernel.framework'
+              ver = kf/'Versions/A'
+              local = base/'usr/local/include'
+              normal = [kf/'PrivateHeaders', kf/'Headers', local/'os', local/'firehose']
+              physical = [ver/'PrivateHeaders',ver/'Headers',local/'os',local/'firehose']
+              return normal, physical
+
+          def has(base, roots, name):
+              return any((p/name).resolve().is_relative_to(base.resolve()) and (p/name).is_file()
+                         and os.access(p/name,os.R_OK) for p in roots)
+
+          def positions(base, label):
+              normal, physical = lookup(base)
+              both = True
+              for name in ('Availability.h','TargetConditionals.h'):
+                  visible = has(base, normal, name)
+                  print(label+'_'+name, 'nominal='+str(int(visible)),
+                        'versions_or_local='+str(int(has(base,physical,name))),
+                        'ordinary_usr_include='+str(int(has(base,[base/'usr/include'],name))))
+                  both = both and visible
+              return both
+
+          def go(root):
+              for name in ('tmp','home','obj','dst','sym'):
+                  (root/name).mkdir(mode=0o700)
+              env.update(HOME=str(root/'home'),TMPDIR=str(root/'tmp'))
+              target,native,make,av = host()
+              positions(target,'stock')
+              if not (av.is_file() and os.access(av,os.X_OK) and av.resolve().is_relative_to(target)):
+                  print('installhdrs_attempted=NO prerequisite=bsd_sys_make_symbol_aliasing_37_42')
+                  need(False,'availability_pl_missing' if not av.is_file() else 'availability_pl_not_executable_or_not_local')
+              need(shutil.disk_usage(root).free > 1024*1024*1024,'space')
+              archive = root/'xnu.tar.gz'
+              run(['/usr/bin/curl','--disable','--proto','=https','--silent','--fail','--max-time','36',
+                   '--connect-timeout','8','--max-filesize','14694295','--output',archive,
+                   'https://codeload.github.com/apple-oss-distributions/xnu/tar.gz/'+rev], 'public_source_download',40)
+              source(root/'src',archive)
+              rc = install(root,target,native,make)
+              dst = root/'dst'
+              tag = root/'obj/DEVELOPMENT_ARM64_BCM2837'
+              normal, physical = lookup(dst)
+              print('reference_objdir='+str(int(tag.is_dir())),'outputs_partial='+str(int(rc!=0)))
+              for title,p in zip(('kf_private','kf_public','local_os','local_firehose','raw_export','dst_all'),
+                                 physical+[root/'obj/EXPORT_HDRS',dst]):
+                  n = sum(1 for f in p.rglob('*.h') if f.is_file() and not f.is_symlink()) if p.is_dir() else 0
+                  print(title+'_header_count='+str(n))
+              hints = ('kern/debug.h','mach/arm/vm_types.h','os/atomic_private.h','firehose_types_private.h',
+                       'tracepoint_private.h','chunk_private.h')
+              placed = sum(has(dst,physical,h) for h in hints)
+              visible = sum(has(dst,normal,h) for h in hints)
+              print('selected_6_placed='+str(placed),'selected_6_nominal='+str(visible))
+              required = positions(dst,'stage')
+              need(rc == 0,'apple_installhdrs_failed')
+              need(tag.is_dir() and placed == len(hints),'installhdrs_incomplete')
+              print('installhdrs_selected_files=YES firehose_compiled=NO kernel_built=NO')
+              need(required and visible == len(hints),'required_names_not_in_staged_search_roots')
+              print('staged_name_presence_only=YES')
+
+          try:
+              need(sys.version_info >= (3,9) and sys.platform=='darwin','host_platform')
+              with tempfile.TemporaryDirectory(prefix='header-',dir='/tmp') as box:
+                  go(Path(box).resolve())
+          except subprocess.TimeoutExpired:
+              need(False,'host_tool_timeout')
+          except OSError:
+              need(False,'host_io')
+          except Exception:
+              need(False,'unexpected_preflight_error')
+          PY
