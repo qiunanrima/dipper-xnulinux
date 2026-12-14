@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config XNL49_HOST_PROBE
+	bool "Experimental xnulinux Linux 4.9 host-service smoke probe"
+	depends on ARM64 && PRINTK
+	default n
+	help
+	  Exercise the clock and copy-based console queue during Linux init.
+	  No guest XNU runs and no device is exposed to userspace. Enable only
+	  in a standalone experimental kernel image, not the Android image.

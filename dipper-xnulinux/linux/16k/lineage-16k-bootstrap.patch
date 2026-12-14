@@ -1,0 +1,128 @@
+--- a/arch/arm64/include/asm/kernel-pgtable.h
++++ b/arch/arm64/include/asm/kernel-pgtable.h
+@@ -52,7 +52,18 @@
+ #define IDMAP_PGTABLE_LEVELS	(ARM64_HW_PGTABLE_LEVELS(PHYS_MASK_SHIFT))
+ #endif
+ 
++#ifdef CONFIG_ARM64_16K_PAGES
++/*
++ * The 4.9 vendor PAN and entry trampoline code needs an immediate
++ * SWAPPER_DIR_SIZE. For an image no larger than 2 leaf table spans, any
++ * starting alignment may require 3 leaf tables and up to 2 tables per
++ * intermediate level. Including the root, 2 * levels suffices.
++ */
++#define SWAPPER_16K_MAX_IMAGE_SIZE	(2 * PTRS_PER_PTE * PAGE_SIZE)
++#define SWAPPER_DIR_SIZE	(2 * SWAPPER_PGTABLE_LEVELS * PAGE_SIZE)
++#else
+ #define SWAPPER_DIR_SIZE	(SWAPPER_PGTABLE_LEVELS * PAGE_SIZE)
++#endif
+ #define IDMAP_DIR_SIZE		(IDMAP_PGTABLE_LEVELS * PAGE_SIZE)
+ 
+ #ifdef CONFIG_ARM64_SW_TTBR0_PAN
+--- a/arch/arm64/kernel/head.S
++++ b/arch/arm64/kernel/head.S
+@@ -311,6 +311,60 @@
+ 	b.ls	9999b
+ 	.endm
+ 
++#ifdef CONFIG_ARM64_16K_PAGES
++/*
++ * Adapted from upstream 0370b31e4845 and 90268574a3e8.
++ * Each selected parent points to a consecutive child table. Carry the
++ * difference between parent indices forward to expand the child end index.
++ * The size bound and KASLR window are checked in vmlinux.lds.S.
++ */
++	.macro	boot_map_indices, vstart, vend, shift, ptrs, first, last, spread
++	lsr	\first, \vstart, #\shift
++	and	\first, \first, #(\ptrs - 1)
++	lsr	\last, \vend, #\shift
++	and	\last, \last, #(\ptrs - 1)
++	add	\last, \last, \spread, lsl #(PAGE_SHIFT - 3)
++	sub	\spread, \last, \first
++	.endm
++
++	.macro	populate_boot_entries, tbl, next, first, last, flags, step, tmp
++.Lboot_entries\@:
++	orr	\tmp, \next, \flags
++	str	\tmp, [\tbl, \first, lsl #3]
++	add	\next, \next, #\step
++	add	\first, \first, #1
++	cmp	\first, \last
++	b.ls	.Lboot_entries\@
++	.endm
++
++	.macro	map_kernel_16k, tbl, next, vstart, vend, flags, phys, first, last, tmp, spread, child
++	sub	\vend, \vend, #1		// exclusive range end
++	add	\next, \tbl, #PAGE_SIZE
++	mov	\child, \next
++	mov	\spread, xzr
++
++	boot_map_indices \vstart, \vend, PGDIR_SHIFT, PTRS_PER_PGD, \first, \last, \spread
++	populate_boot_entries \tbl, \next, \first, \last, #PMD_TYPE_TABLE, PAGE_SIZE, \tmp
++	mov	\tbl, \child
++	mov	\child, \next
++
++#if SWAPPER_PGTABLE_LEVELS > 3
++	boot_map_indices \vstart, \vend, PUD_SHIFT, PTRS_PER_PUD, \first, \last, \spread
++	populate_boot_entries \tbl, \next, \first, \last, #PMD_TYPE_TABLE, PAGE_SIZE, \tmp
++	mov	\tbl, \child
++	mov	\child, \next
++#endif
++#if SWAPPER_PGTABLE_LEVELS > 2
++	boot_map_indices \vstart, \vend, PMD_SHIFT, PTRS_PER_PMD, \first, \last, \spread
++	populate_boot_entries \tbl, \next, \first, \last, #PMD_TYPE_TABLE, PAGE_SIZE, \tmp
++	mov	\tbl, \child
++#endif
++	boot_map_indices \vstart, \vend, PAGE_SHIFT, PTRS_PER_PTE, \first, \last, \spread
++	bic	\next, \phys, #(PAGE_SIZE - 1)
++	populate_boot_entries \tbl, \next, \first, \last, \flags, PAGE_SIZE, \tmp
++	.endm
++#endif
++
+ /*
+  * Setup the initial page tables. We only setup the barest amount which is
+  * required to get the kernel running. The following sections are required:
+@@ -399,12 +453,18 @@
+ 	adrp	x0, swapper_pg_dir
+ 	mov_q	x5, KIMAGE_VADDR + TEXT_OFFSET	// compile time __va(_text)
+ 	add	x5, x5, x23			// add KASLR displacement
++#ifndef CONFIG_ARM64_16K_PAGES
+ 	create_pgd_entry x0, x5, x3, x6
++#endif
+ 	adrp	x6, _end			// runtime __pa(_end)
+ 	adrp	x3, _text			// runtime __pa(_text)
+ 	sub	x6, x6, x3			// _end - _text
+ 	add	x6, x6, x5			// runtime __va(_end)
++#ifdef CONFIG_ARM64_16K_PAGES
++	map_kernel_16k x0, x1, x5, x6, x7, x3, x10, x11, x12, x13, x14
++#else
+ 	create_block_map x0, x7, x3, x5, x6
++#endif
+ 
+ 	/*
+ 	 * Since the page tables have been populated with non-cacheable
+--- a/arch/arm64/kernel/vmlinux.lds.S
++++ b/arch/arm64/kernel/vmlinux.lds.S
+@@ -274,3 +274,22 @@
+  * If padding is applied before .head.text, virt<->phys conversions will fail.
+  */
+ ASSERT(_text == (KIMAGE_VADDR + TEXT_OFFSET), "HEAD is misaligned")
++
++#ifdef CONFIG_ARM64_16K_PAGES
++/*
++ * _end includes BSS, all reserved bootstrap page tables, the PAN reserved
++ * TTBR0 and the KPTI trampoline. An arbitrary start (including KASLR) may
++ * use an extra leaf table, already allowed for by SWAPPER_DIR_SIZE.
++ */
++ASSERT(_end > _text && _end - _text <= SWAPPER_16K_MAX_IMAGE_SIZE,
++       "16K kernel image exceeds the reserved bootstrap mapping capacity")
++
++/* The physical-placement delta is below 2MiB. kaslr.c adds less than 1/4 VA. */
++#ifdef CONFIG_RANDOMIZE_BASE
++#define XNL49_16K_MAX_BOOT_DELTA ((1 << (VA_BITS - 2)) + SZ_2M)
++#else
++#define XNL49_16K_MAX_BOOT_DELTA SZ_2M
++#endif
++ASSERT(_end - VA_START < ((1 << VA_BITS) - XNL49_16K_MAX_BOOT_DELTA),
++       "16K kernel bootstrap mapping exceeds the TTBR1 virtual range")
++#endif

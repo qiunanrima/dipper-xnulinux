@@ -1,0 +1,14 @@
+--- a/drivers/gps/bcm_gps_spi.c
++++ b/drivers/gps/bcm_gps_spi.c
+@@ -144,8 +144,9 @@
+ 
+ 
+ 
+-#define BCM_SPI_READ_BUF_SIZE	(8*PAGE_SIZE)
+-#define BCM_SPI_WRITE_BUF_SIZE	(8*PAGE_SIZE)
++/* Keep Dipper's original 32 KiB rings and 16 KiB SSI frame on larger pages. */
++#define BCM_SPI_READ_BUF_SIZE	(32 * 1024UL)
++#define BCM_SPI_WRITE_BUF_SIZE	(32 * 1024UL)
+ 
+ 
+ #define MIN_SPI_FRAME_LEN 254

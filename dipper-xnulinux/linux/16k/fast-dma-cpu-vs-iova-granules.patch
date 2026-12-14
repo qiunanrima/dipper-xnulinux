@@ -1,0 +1,103 @@
+--- a/drivers/iommu/dma-mapping-fast.c
++++ b/drivers/iommu/dma-mapping-fast.c
+@@ -28,7 +28,7 @@
+ /* some redundant definitions... :( TODO: move to io-pgtable-fast.h */
+ #define FAST_PAGE_SHIFT		12
+ #define FAST_PAGE_SIZE (1UL << FAST_PAGE_SHIFT)
+-#define FAST_PAGE_MASK (~(PAGE_SIZE - 1))
++#define FAST_PAGE_MASK (~(FAST_PAGE_SIZE - 1))
+ #define FAST_PTE_ADDR_MASK		((av8l_fast_iopte)0xfffffffff000)
+ #define FAST_MAIR_ATTR_IDX_CACHE	1
+ #define FAST_PTE_ATTRINDX_SHIFT		2
+@@ -392,8 +392,8 @@
+ 	prot = __get_iommu_pgprot(attrs, prot, is_coherent);
+ 
+ 	if (!skip_sync && !is_coherent)
+-		__fast_dma_page_cpu_to_dev(phys_to_page(phys_to_map),
+-					   offset_from_phys_to_map, size, dir);
++		__fast_dma_page_cpu_to_dev(phys_to_page(phys_plus_off),
++					   offset_in_page(phys_plus_off), size, dir);
+ 
+ 	spin_lock_irqsave(&mapping->lock, flags);
+ 
+@@ -431,12 +431,13 @@
+ 	unsigned long offset = iova & ~FAST_PAGE_MASK;
+ 	size_t len = ALIGN(size + offset, FAST_PAGE_SIZE);
+ 	int nptes = len >> FAST_PAGE_SHIFT;
+-	struct page *page = phys_to_page((*pmd & FAST_PTE_ADDR_MASK));
++	phys_addr_t phys = (*pmd & FAST_PTE_ADDR_MASK) + offset;
+ 	bool skip_sync = (attrs & DMA_ATTR_SKIP_CPU_SYNC);
+ 	bool is_coherent = is_dma_coherent(dev, attrs);
+ 
+ 	if (!skip_sync && !is_coherent)
+-		__fast_dma_page_dev_to_cpu(page, offset, size, dir);
++		__fast_dma_page_dev_to_cpu(phys_to_page(phys),
++					   offset_in_page(phys), size, dir);
+ 
+ 	spin_lock_irqsave(&mapping->lock, flags);
+ 	av8l_fast_unmap_public(pmd, len);
+@@ -453,10 +454,11 @@
+ 	struct dma_fast_smmu_mapping *mapping = dev->archdata.mapping->fast;
+ 	av8l_fast_iopte *pmd = iopte_pmd_offset(mapping->pgtbl_pmds, iova);
+ 	unsigned long offset = iova & ~FAST_PAGE_MASK;
+-	struct page *page = phys_to_page((*pmd & FAST_PTE_ADDR_MASK));
++	phys_addr_t phys = (*pmd & FAST_PTE_ADDR_MASK) + offset;
+ 
+ 	if (!__fast_is_pte_coherent(pmd))
+-		__fast_dma_page_dev_to_cpu(page, offset, size, dir);
++		__fast_dma_page_dev_to_cpu(phys_to_page(phys),
++					   offset_in_page(phys), size, dir);
+ }
+ 
+ static void fast_smmu_sync_single_for_device(struct device *dev,
+@@ -465,10 +467,11 @@
+ 	struct dma_fast_smmu_mapping *mapping = dev->archdata.mapping->fast;
+ 	av8l_fast_iopte *pmd = iopte_pmd_offset(mapping->pgtbl_pmds, iova);
+ 	unsigned long offset = iova & ~FAST_PAGE_MASK;
+-	struct page *page = phys_to_page((*pmd & FAST_PTE_ADDR_MASK));
++	phys_addr_t phys = (*pmd & FAST_PTE_ADDR_MASK) + offset;
+ 
+ 	if (!__fast_is_pte_coherent(pmd))
+-		__fast_dma_page_cpu_to_dev(page, offset, size, dir);
++		__fast_dma_page_cpu_to_dev(phys_to_page(phys),
++					   offset_in_page(phys), size, dir);
+ }
+ 
+ static int fast_smmu_map_sg(struct device *dev, struct scatterlist *sg,
+@@ -546,7 +549,8 @@
+ 	av8l_fast_iopte *ptep;
+ 	unsigned long flags;
+ 	struct sg_mapping_iter miter;
+-	size_t count = ALIGN(size, SZ_4K) >> PAGE_SHIFT;
++	/* Backing pages are CPU pages; the IOMMU maps them in 4 KiB units. */
++	size_t count = PAGE_ALIGN(size) >> PAGE_SHIFT;
+ 	int prot = IOMMU_READ | IOMMU_WRITE; /* TODO: extract from attrs */
+ 	bool is_coherent = is_dma_coherent(dev, attrs);
+ 	pgprot_t remap_prot = __get_dma_pgprot(attrs, PAGE_KERNEL, is_coherent);
+@@ -633,7 +637,7 @@
+ 	spin_lock_irqsave(&mapping->lock, flags);
+ 	ptep = iopte_pmd_offset(mapping->pgtbl_pmds, dma_addr);
+ 	av8l_fast_unmap_public(ptep, size);
+-	fast_dmac_clean_range(mapping, ptep, ptep + count);
++	fast_dmac_clean_range(mapping, ptep, ptep + (size >> FAST_PAGE_SHIFT));
+ out_free_iova:
+ 	__fast_smmu_free_iova(mapping, dma_addr, size);
+ 	spin_unlock_irqrestore(&mapping->lock, flags);
+@@ -651,7 +655,7 @@
+ 	struct dma_fast_smmu_mapping *mapping = dev->archdata.mapping->fast;
+ 	struct vm_struct *area;
+ 	struct page **pages;
+-	size_t count = ALIGN(size, SZ_4K) >> FAST_PAGE_SHIFT;
++	size_t count = PAGE_ALIGN(size) >> PAGE_SHIFT;
+ 	av8l_fast_iopte *ptep;
+ 	unsigned long flags;
+ 
+@@ -666,7 +670,7 @@
+ 	ptep = iopte_pmd_offset(mapping->pgtbl_pmds, dma_handle);
+ 	spin_lock_irqsave(&mapping->lock, flags);
+ 	av8l_fast_unmap_public(ptep, size);
+-	fast_dmac_clean_range(mapping, ptep, ptep + count);
++	fast_dmac_clean_range(mapping, ptep, ptep + (size >> FAST_PAGE_SHIFT));
+ 	__fast_smmu_free_iova(mapping, dma_handle, size);
+ 	spin_unlock_irqrestore(&mapping->lock, flags);
+ 	__fast_smmu_free_pages(pages, count);
