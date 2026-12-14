@@ -97,3 +97,155 @@ jobs:
             exit 1
           fi
           echo 'listed_SDK_archive_inventory=CANDIDATES_ONLY'
+  apple-firehose:
+    name: Check Apple SDK and one conditional public firehose TU (not a kernel)
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'qiunanrima/xnu-clang-ci' && github.repository_id == '1493452303' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/probe/apple-firehose-v1'
+    runs-on: macos-15
+    timeout-minutes: 3
+    steps:
+      - name: Check original tools and dependencies, no SDK upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY_ID" = 1493452303
+          test "$GITHUB_REPOSITORY" = qiunanrima/xnu-clang-ci
+          test "$GITHUB_REF" = refs/heads/probe/apple-firehose-v1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = ARM64
+          test "$(/usr/bin/uname -m)" = arm64
+          export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+          /usr/bin/python3 -I -B - <<'PY' 2>/dev/null
+          import hashlib, os, re, struct, subprocess, sys, tempfile
+          from pathlib import Path
+
+          # All child output stays in memory. Only literal labels, bits and classes are emitted.
+          dev = Path('/Applications/Xcode_16.4.app/Contents/Developer')
+          tool = dev / 'Toolchains/XcodeDefault.xctoolchain/usr'
+          env = dict(PATH='/usr/bin:/bin', LC_ALL='C', DEVELOPER_DIR=str(dev))
+          xr = ['/usr/bin/xcrun', '--sdk', 'iphoneos']
+
+          def require(ok, code):
+              if not ok:
+                  print('STOP=' + code)
+                  sys.exit(1)
+
+          def cmd(args, seconds=12):
+              return subprocess.run(args, env=env, capture_output=True, timeout=seconds)
+
+          def read(args):
+              c = cmd(args)
+              require(c.returncode == 0, 'tool')
+              return c.stdout.decode().strip()
+
+          def bit(label, value):
+              print(label + '=' + str(int(bool(value))))
+
+          def verify_apple(path):
+              read(['/usr/bin/codesign', '--verify', '-R', '=anchor apple', path])
+
+          # Source references: Apple libdispatch.xcodeproj, target libfirehose_kernel,
+          # xcodeconfig/libfirehose_kernel.xcconfig:21-31. Only the actual TU and 3 headers.
+          base = ('https://raw.githubusercontent.com/apple-oss-distributions/libdispatch/'
+                  'dd908a5584b26fb010182bf7be8826037583631d/')
+          sources = {
+              'src/firehose/firehose_buffer.c': (46215, '0ee56b3f2222ec9e94dfa5bd82a2238d800341721d8a281806350b161ca0d34a'),
+              'src/firehose/firehose_buffer_internal.h': (8589, 'bd1cfc65f04a4dccda16e0eb82d127ff7e61ad34cc848b7517e049cc2d221ad5'),
+              'src/firehose/firehose_inline_internal.h': (16092, '5f91eae2e2613a49527747cfd898dcc7e82e73eae603d3a82c282841639eb32e'),
+              'os/firehose_buffer_private.h': (4644, 'b1da2269d930974d1fb122d90446534553829dc2a3b090b3d0ea0813fd95dd45'),
+          }
+          # Apple XNU c54f35ca767986246321eb901baf8f5ff7923f6a libkern/firehose.
+          # Require byte-identical public exports at their real SDK search positions.
+          # Another SDK revision or an unifdef variant is NOT evidence of a matching pair.
+          expected = {
+              'firehose_types_private.h': (10317, '53f086bcde1d3cd9be6e06d17d896bd1552b963454163823d00d3c82b7b14d20'),
+              'tracepoint_private.h': (5377, '284dbe8ac3257d2574ce00d8a5ae6e5b33317b31783040ea757caa6adabde4b5'),
+              'chunk_private.h': (6735, '59dc18013745219894870769529a1fcf4ab064fc0e113c8a00e967d6b7e54a9d'),
+          }
+
+          def probe():
+              build = dev / 'usr/bin/xcodebuild'
+              verify_apple(build)
+              require(read([build, '-version']) == 'Xcode 16.4\nBuild version 16F6', 'xcode_version')
+              sdk = Path(read(xr + ['--show-sdk-path']))
+              require(sdk.parent == dev / 'Platforms/iPhoneOS.platform/Developer/SDKs'
+                      and sdk.name in ('iPhoneOS.sdk', 'iPhoneOS18.5.sdk') and sdk.is_dir()
+                      and read(xr + ['--show-sdk-version']) in ('18.5', '18.5.0'), 'sdk_version')
+              cc = Path(read(xr + ['--find', 'clang']))
+              require(cc == tool / 'bin/clang', 'compiler_path')
+              verify_apple(cc)
+              resource = Path(read([cc, '-print-resource-dir']))
+              require(resource.parent == tool / 'lib/clang' and re.fullmatch(r'[0-9]+(\.[0-9]+)*', resource.name)
+                      and resource.is_dir(), 'resource_path')
+              print('xcodebuild_and_clang_apple_signed=1 xcode_16_4_16F6=1 iphoneos_18_5=1')
+              lib = resource / 'lib/darwin/libclang_rt.cc_kext_ios.a'
+              bit('resource_cc_kext_ios_archive', lib.is_file())
+              bit('resource_cc_kext_ios_sans_suffix', lib.with_suffix('').is_file())
+              bit('sdk_usr_include_target', (sdk / 'usr/include/TargetConditionals.h').is_file())
+              kf = sdk / 'System/Library/Frameworks/Kernel.framework'
+              roots = [kf / 'PrivateHeaders', kf / 'Headers', sdk / 'usr/local/include/os',
+                       sdk / 'usr/local/include/firehose']
+              bit('kernel_private_dir', roots[0].is_dir())
+              bit('kernel_public_dir', roots[1].is_dir())
+              # -nostdinc: usr/include alone is not one of the project's explicit roots.
+              headers = ('TargetConditionals.h', 'os/atomic_private.h', 'mach/vm_statistics.h',
+                         'kern/debug.h', 'machine/cpu_number.h', 'kern/thread.h', 'mach/port.h',
+                         'stdbool.h', 'string.h', 'stdint.h', 'sys/param.h', 'sys/types.h',
+                         'vm/vm_kern.h', 'atm/atm_internal.h', *expected)
+              found = {}
+              for name in headers:
+                  hit = next((r / name for r in roots if (r / name).is_file()), None)
+                  bit('search_' + name.replace('/', '_').replace('.', '_'), hit is not None)
+                  if hit is not None:
+                      require(hit.resolve().is_relative_to(sdk.resolve()), 'header_outside_sdk')
+                      found[name] = hit
+              require(len(found) == len(headers), 'source_prerequisites_missing_no_compile')
+              # No SDK copy, hash, path or diagnostic is printed. No fallback to other headers.
+              for name, (size, sha) in expected.items():
+                  p = found[name]
+                  require(p.stat().st_size == size and hashlib.sha256(p.read_bytes()).hexdigest() == sha,
+                          'xnu_header_identity_unconfirmed_no_compile')
+              print('public_firehose_headers_match=1')
+              with tempfile.TemporaryDirectory(prefix='apple-firehose-') as tmp:
+                  root = Path(tmp)
+                  env['TMPDIR'] = tmp
+                  for name, (size, sha) in sources.items():
+                      c = cmd(['/usr/bin/curl', '-q', '--proto', '=https', '--silent', '--fail',
+                               '--max-time', '10', '--max-filesize', str(size), base + name])
+                      require(c.returncode == 0 and len(c.stdout) == size and
+                              hashlib.sha256(c.stdout).hexdigest() == sha, 'public_source_identity')
+                      dest = root / name
+                      dest.parent.mkdir(parents=True, exist_ok=True)
+                      with dest.open('xb') as f:
+                          f.write(c.stdout)
+                  print('public_source_matches=1')
+                  obj = root / 'firehose.o'
+                  # One iPhoneOS SDK reference TU, not an archive, link, kernel or boot.
+                  c = cmd([cc, '-target', 'arm64-apple-ios18.5', '-isysroot', sdk,
+                           '-mkernel', '-nostdinc', '-Wno-packed', '-DKERNEL=1',
+                           '-DDISPATCH_USE_DTRACE=0', '-DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1',
+                           '-DOS_ATOMIC_CONFIG_STARVATION_FREE_ONLY=0',
+                           *['-I' + str(r) for r in [root, *roots]], '-H', '-c',
+                           root / 'src/firehose/firehose_buffer.c', '-o', obj], 30)
+                  if c.returncode:
+                      missing = b'file not found' in c.stderr
+                      require(False, 'nested_header_missing' if missing else 'compile_failed')
+                  trace = {Path(line.split(' ', 1)[1]).resolve() for line in
+                           c.stderr.decode(errors='replace').splitlines() if re.match(r'^\.+ /', line)}
+                  require(all(found[n].resolve() in trace for n in expected), 'header_use_unproven')
+                  with obj.open('rb') as f:
+                      require(struct.unpack('<4I', f.read(16)) == (0xfeedfacf, 0x100000c, 0, 1),
+                              'not_arm64_object')
+                  names = read(xr + ['nm', '-gU', obj])
+                  for suffix in ('reserve', 'flush'):
+                      require(re.search(r'(?m)^[0-9a-fA-F]+\s+T\s+___firehose_buffer_tracepoint_' +
+                                        suffix + r'$', names), 'required_definition_missing')
+                  print('arm64_object=1 reserve=1 flush=1 archive=0 link=0')
+                  require(lib.is_file(), 'separate_kext_archive_missing')
+
+          try:
+              probe()
+          except Exception:
+              print('STOP=unexpected_tool_or_io_failure')
+              sys.exit(1)
+          PY
